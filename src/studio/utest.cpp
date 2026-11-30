@@ -21,8 +21,8 @@
 
 #ifdef KAUAI_WIN32
 #include "mminstal.h"
-#include "secondtake.h"
 #endif // KAUAI_WIN32
+#include "secondtake.h"
 
 #ifdef KAUAI_SDL
 #include <cstdio>

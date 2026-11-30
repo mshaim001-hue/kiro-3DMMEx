@@ -1,0 +1,212 @@
+scenes 1
+scene 0 frames 1 139 actors 4 bkgd "MY-Street Background" cno 0x0 cam 2/32
+actor 0 arid 4 name "Fabrice the Rat" events 9 rpts 53
+  aev 0 aet 0 nfrm 87 rtel 0 0.0000 0
+  aev 1 aet 10 nfrm 87 rtel 0 0.0000 0
+  aev 2 aet 7 nfrm 87 rtel 0 0.0000 0
+  aev 3 aet 1 nfrm 87 rtel 0 0.0000 0
+  aev 4 aet 8 nfrm 87 rtel 0 0.0000 0
+  aev 5 aet 7 nfrm 95 rtel 8 0.0000 0
+  aev 6 aet 7 nfrm 135 rtel 48 0.0000 0
+  aev 7 aet 8 nfrm 139 rtel 52 0.0000 0
+  aev 8 aet 10 nfrm 139 rtel 52 0.0000 0
+actor 1 arid 3 name "Nakita" events 16 rpts 102
+  aev 0 aet 0 nfrm 38 rtel 0 0.0000 0
+  aev 1 aet 8 nfrm 38 rtel 0 0.0000 0
+  aev 2 aet 10 nfrm 38 rtel 0 0.0000 0
+  aev 3 aet 7 nfrm 38 rtel 0 0.0000 0
+  aev 4 aet 2 nfrm 38 rtel 0 0.0000 0
+  aev 5 aet 2 nfrm 38 rtel 0 0.0000 0
+  aev 6 aet 1 nfrm 38 rtel 0 0.0000 0
+  aev 7 aet 1 nfrm 69 rtel 31 0.0000 0
+  aev 8 aet 8 nfrm 69 rtel 31 0.0000 0
+  aev 9 aet 10 nfrm 69 rtel 31 0.0000 0
+  aev 10 aet 1 nfrm 96 rtel 58 0.0000 0
+  aev 11 aet 8 nfrm 96 rtel 58 0.0000 0
+  aev 12 aet 10 nfrm 96 rtel 58 0.0000 0
+  aev 13 aet 8 nfrm 139 rtel 101 0.0000 0
+  aev 14 aet 10 nfrm 139 rtel 101 0.0000 0
+  aev 15 aet 1 nfrm 139 rtel 101 0.0000 0
+actor 2 arid 1 name "Wanda" events 28 rpts 103
+  aev 0 aet 0 nfrm 1 rtel 0 0.0000 0
+  aev 1 aet 8 nfrm 1 rtel 0 0.0000 0
+  aev 2 aet 10 nfrm 1 rtel 0 0.0000 0
+  aev 3 aet 7 nfrm 1 rtel 0 0.0000 0
+  aev 4 aet 2 nfrm 1 rtel 0 0.0000 0
+  aev 5 aet 2 nfrm 1 rtel 0 0.0000 0
+  aev 6 aet 2 nfrm 1 rtel 0 0.0000 0
+  aev 7 aet 2 nfrm 1 rtel 0 0.0000 0
+  aev 8 aet 1 nfrm 1 rtel 0 0.0000 0
+  aev 9 aet 8 nfrm 26 rtel 25 0.0000 0
+  aev 10 aet 10 nfrm 26 rtel 25 0.0000 0
+  aev 11 aet 1 nfrm 26 rtel 25 0.0000 0
+  aev 12 aet 6 nfrm 39 rtel 38 0.0000 0
+  aev 13 aet 1 nfrm 49 rtel 48 0.0000 0
+  aev 14 aet 8 nfrm 49 rtel 48 0.0000 0
+  aev 15 aet 10 nfrm 49 rtel 48 0.0000 0
+  aev 16 aet 1 nfrm 76 rtel 75 0.0000 0
+  aev 17 aet 8 nfrm 76 rtel 75 0.0000 0
+  aev 18 aet 10 nfrm 76 rtel 75 0.0000 0
+  aev 19 aet 8 nfrm 87 rtel 86 0.0000 0
+  aev 20 aet 10 nfrm 87 rtel 86 0.0000 0
+  aev 21 aet 1 nfrm 87 rtel 86 0.0000 0
+  aev 22 aet 8 nfrm 98 rtel 97 0.0000 0
+  aev 23 aet 10 nfrm 98 rtel 97 0.0000 0
+  aev 24 aet 1 nfrm 98 rtel 97 0.0000 0
+  aev 25 aet 8 nfrm 103 rtel 102 0.0000 0
+  aev 26 aet 10 nfrm 103 rtel 102 0.0000 0
+  aev 27 aet 11 nfrm 104 rtel 102 0.0000 1
+actor 3 arid 0 name "JOG" events 14 rpts 1
+  aev 0 aet 0 nfrm 1 rtel 0 0.0000 0
+  aev 1 aet 8 nfrm 1 rtel 0 0.0000 0
+  aev 2 aet 10 nfrm 1 rtel 0 0.0000 0
+  aev 3 aet 2 nfrm 1 rtel 0 0.0000 0
+  aev 4 aet 7 nfrm 1 rtel 0 0.0000 0
+  aev 5 aet 5 nfrm 1 rtel 0 0.0000 0
+  aev 6 aet 12 nfrm 1 rtel 0 0.0000 0
+  aev 7 aet 1 nfrm 1 rtel 0 0.0000 0
+  aev 8 aet 8 nfrm 7 rtel 0 0.0000 6
+  aev 9 aet 10 nfrm 7 rtel 0 0.0000 6
+  aev 10 aet 1 nfrm 7 rtel 0 0.0000 6
+  aev 11 aet 8 nfrm 8 rtel 0 0.0000 7
+  aev 12 aet 10 nfrm 8 rtel 0 0.0000 7
+  aev 13 aet 11 nfrm 9 rtel 0 0.0000 8
+pos 1 offstage
+pos 2 offstage
+pos 3 offstage
+pos 4 offstage
+pos 5 offstage
+pos 6 offstage
+pos 7 offstage
+pos 8 offstage
+pos 9 offstage
+pos 10 offstage
+pos 11 offstage
+pos 12 offstage
+pos 13 offstage
+pos 14 offstage
+pos 15 offstage
+pos 16 offstage
+pos 17 offstage
+pos 18 offstage
+pos 19 offstage
+pos 20 offstage
+pos 21 offstage
+pos 22 offstage
+pos 23 offstage
+pos 24 offstage
+pos 25 offstage
+pos 26 offstage
+pos 27 offstage
+pos 28 offstage
+pos 29 offstage
+pos 30 offstage
+pos 31 offstage
+pos 32 offstage
+pos 33 offstage
+pos 34 offstage
+pos 35 offstage
+pos 36 offstage
+pos 37 offstage
+pos 38 offstage
+pos 39 offstage
+pos 40 offstage
+pos 41 offstage
+pos 42 offstage
+pos 43 offstage
+pos 44 offstage
+pos 45 offstage
+pos 46 offstage
+pos 47 offstage
+pos 48 offstage
+pos 49 offstage
+pos 50 offstage
+pos 51 offstage
+pos 52 offstage
+pos 53 offstage
+pos 54 offstage
+pos 55 offstage
+pos 56 offstage
+pos 57 offstage
+pos 58 offstage
+pos 59 offstage
+pos 60 offstage
+pos 61 offstage
+pos 62 offstage
+pos 63 offstage
+pos 64 offstage
+pos 65 offstage
+pos 66 offstage
+pos 67 offstage
+pos 68 offstage
+pos 69 offstage
+pos 70 offstage
+pos 71 offstage
+pos 72 offstage
+pos 73 offstage
+pos 74 offstage
+pos 75 offstage
+pos 76 offstage
+pos 77 offstage
+pos 78 offstage
+pos 79 offstage
+pos 80 offstage
+pos 81 offstage
+pos 82 offstage
+pos 83 offstage
+pos 84 offstage
+pos 85 offstage
+pos 86 offstage
+pos 87 233.8733 0.0000 0.0000
+pos 88 233.4528 0.0000 -0.4820
+pos 89 233.1090 0.0000 -1.0213
+pos 90 232.8387 0.0000 -1.6009
+pos 91 232.6262 0.0000 -2.2042
+pos 92 232.4863 0.0000 -2.8283
+pos 93 232.3651 0.0000 -3.4563
+pos 94 232.4426 0.0000 -4.0911
+pos 95 244.4693 0.0000 -4.7301
+pos 96 244.4373 0.0000 -5.3689
+pos 97 244.3571 0.0000 -6.0035
+pos 98 244.2720 0.0000 -6.6374
+pos 99 244.1501 0.0000 -7.2652
+pos 100 244.0057 0.0000 -7.8883
+pos 101 243.8931 0.0000 -8.5179
+pos 102 243.8058 0.0000 -9.1515
+pos 103 243.7270 0.0000 -9.7862
+pos 104 243.6431 0.0000 -10.4202
+pos 105 243.5378 0.0000 -11.0511
+pos 106 243.5017 0.0000 -11.6897
+pos 107 243.4987 0.0000 -12.3293
+pos 108 243.4388 0.0000 -12.9660
+pos 109 243.4011 0.0000 -13.6045
+pos 110 243.3306 0.0000 -14.2402
+pos 111 243.2513 0.0000 -14.8749
+pos 112 243.2116 0.0000 -15.5132
+pos 113 243.1543 0.0000 -16.1502
+pos 114 243.0943 0.0000 -16.7870
+pos 115 243.0303 0.0000 -17.4234
+pos 116 242.9348 0.0000 -18.0558
+pos 117 242.8988 0.0000 -18.6944
+pos 118 242.8564 0.0000 -19.3326
+pos 119 242.8434 0.0000 -19.9720
+pos 120 242.8136 0.0000 -20.6109
+pos 121 242.8080 0.0000 -21.2505
+pos 122 242.8195 0.0000 -21.8899
+pos 123 242.8072 0.0000 -22.5294
+pos 124 242.8087 0.0000 -23.1689
+pos 125 242.8508 0.0000 -23.8071
+pos 126 242.9123 0.0000 -24.4437
+pos 127 242.9669 0.0000 -25.0809
+pos 128 242.9762 0.0000 -25.7204
+pos 129 242.9597 0.0000 -26.3598
+pos 130 242.9373 0.0000 -26.9990
+pos 131 242.9310 0.0000 -27.6386
+pos 132 242.9189 0.0000 -28.2780
+pos 133 242.8675 0.0000 -28.9155
+pos 134 242.8076 0.0000 -29.5523
+pos 135 230.7852 0.0000 -30.1915
+pos 136 230.7883 0.0000 -30.8310
+pos 137 230.8058 0.0000 -31.4704
+pos 138 230.8344 0.0000 -32.1093
+pos 139 230.8707 0.0000 -32.7478

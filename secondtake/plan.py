@@ -1,0 +1,171 @@
+"""Second Take deterministic layer.
+
+Structured edit parameters (what the LLM is allowed to return) -> validated engine ops.
+Pure functions only: no engine, no I/O. The engine op grammar is defined in inc/secondtake.h.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+from fractions import Fraction
+import math
+from typing import Optional
+
+FPS = 6  # inc/socdef.h: #define kfps 6
+
+
+class EditError(ValueError):
+    """Edit cannot be applied. `problems` lists what failed; `examples` lists valid commands."""
+
+    def __init__(self, problems: list[str], examples: list[str]):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+        self.examples = examples
+
+
+@dataclass(frozen=True)
+class Actor:
+    name: str
+    scene: int
+    index: int  # index in the scene roll call
+    first_frame: int  # first frame the actor is on stage
+    last_frame: int  # last frame of the scene in which the actor moves
+
+
+@dataclass(frozen=True)
+class Obstacle:
+    name: str
+    # Verified by rendering that the background occludes an actor offset by `behind_offset`.
+    occlusion_verified: bool
+    behind_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    # Screen side (camera view) where the actor reappears for each peek side: world offset to apply.
+    peek_offsets: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Manifest:
+    movie: str
+    camera: str
+    actors: tuple[Actor, ...]
+    obstacles: tuple[Obstacle, ...] = ()
+    fps: int = FPS
+
+
+@dataclass(frozen=True)
+class EditParams:
+    """Structured parameters. Times are seconds from the start of the actor's scene."""
+
+    actor: str
+    keep_until_s: Decimal = Decimal(0)  # "keep the beginning": no edit before this time
+    pause_at_s: Optional[Decimal] = None
+    pause_s: Optional[Decimal] = None
+    behind: Optional[str] = None  # obstacle name
+    behind_from_s: Optional[Decimal] = None
+    behind_to_s: Optional[Decimal] = None
+    peek: Optional[str] = None  # "left" | "right" (screen sides of the fixed camera)
+
+
+def seconds_to_frames(seconds: "Decimal | Fraction | str | int", fps: int = FPS) -> int:
+    """Exact rational arithmetic, round half up to a whole frame:
+    1.5 s -> 9, 2.25 s -> 13.5 -> 14 (at 6 fps)."""
+    s = seconds if isinstance(seconds, Fraction) else Fraction(str(seconds))
+    if s < 0:
+        raise ValueError("negative duration")
+    return math.floor(s * fps + Fraction(1, 2))
+
+
+def supported_examples(manifest: Manifest) -> list[str]:
+    a = manifest.actors[0].name if manifest.actors else "actor"
+    ex = [
+        f"{a}: пауза 1,5 секунды на 3-й секунде",
+        f"{a}: замри на 2,25 секунды через 1 секунду, начало оставь как есть",
+    ]
+    for o in manifest.obstacles:
+        if o.occlusion_verified:
+            ex.append(f"{a}: пройди за объектом «{o.name}» и выгляни справа")
+    return ex
+
+
+def plan(params: EditParams, manifest: Manifest) -> list[str]:
+    """Validate parameters and build the engine op list. Raises EditError, never partially applies."""
+    problems: list[str] = []
+    actors = {a.name.lower(): a for a in manifest.actors}
+    actor = actors.get(params.actor.lower())
+    if actor is None:
+        problems.append(f"нет актёра «{params.actor}»; доступны: {', '.join(a.name for a in manifest.actors)}")
+        raise EditError(problems, supported_examples(manifest))
+
+    fps = manifest.fps
+    keep = actor.first_frame + seconds_to_frames(params.keep_until_s, fps)
+    ops: list[str] = []
+
+    if params.behind is not None or params.peek is not None:
+        obstacles = {o.name.lower(): o for o in manifest.obstacles}
+        o = obstacles.get((params.behind or "").lower())
+        if o is None:
+            problems.append(f"нет объекта «{params.behind}»")
+        elif not o.occlusion_verified:
+            problems.append(f"перекрытие объектом «{o.name}» не подтверждено рендером")
+        else:
+            f1 = actor.first_frame + seconds_to_frames(params.behind_from_s or 0, fps)
+            f2 = actor.first_frame + seconds_to_frames(params.behind_to_s or 0, fps)
+            if f1 < keep:
+                problems.append("правка начинается раньше неизменяемого начала")
+            if not (actor.first_frame <= f1 < f2 <= actor.last_frame):
+                problems.append(f"участок {f1}–{f2} вне кадров актёра {actor.first_frame}–{actor.last_frame}")
+            dx, dy, dz = o.behind_offset
+            if params.peek is not None:
+                if params.peek not in o.peek_offsets:
+                    problems.append(f"выглянуть «{params.peek}»: допустимо {sorted(o.peek_offsets)}")
+                else:
+                    px, py, pz = o.peek_offsets[params.peek]
+                    dx, dy, dz = dx + px, dy + py, dz + pz
+            ops.append(f"move:{actor.scene}:{actor.index}:{f1}:{f2}:{dx:g}:{dy:g}:{dz:g}")
+
+    if params.pause_s is not None:
+        n = seconds_to_frames(params.pause_s, fps)
+        at = actor.first_frame + seconds_to_frames(params.pause_at_s or 0, fps)
+        if n <= 0:
+            problems.append("пауза короче одного кадра")
+        if at < keep:
+            problems.append("пауза начинается раньше неизменяемого начала")
+        if not (actor.first_frame <= at and at + n <= actor.last_frame):
+            problems.append(f"пауза {at}–{at + n} вне кадров актёра {actor.first_frame}–{actor.last_frame}")
+        ops.append(f"wait:{actor.scene}:{actor.index}:{at}:{n}")
+
+    if not ops and not problems:
+        problems.append("команда не содержит поддерживаемой правки")
+    if problems:
+        raise EditError(problems, supported_examples(manifest))
+    return ops
+
+
+# ---- Predicted effect on a per-frame position track (used to check the engine) ----
+
+Track = dict  # frame -> (x, y, z) or None when off stage
+
+
+def predict(track: Track, ops: list[str]) -> Track:
+    """Predict the edited actor's track from the original one, for the ops above.
+
+    move:S:A:F1:F2:dx:dy:dz  -> offset added for frames in [F1, F2)
+    wait:S:A:F:N             -> position at F held for frames F..F+N, later frames lag by N;
+                                the scene length is fixed, so the last N route frames are cut.
+    """
+    out = dict(track)
+    for op in ops:
+        kind, *rest = op.split(":")
+        if kind == "move":
+            _, _, f1, f2, dx, dy, dz = rest
+            f1, f2, d = int(f1), int(f2), (float(dx), float(dy), float(dz))
+            out = {f: (tuple(p + q for p, q in zip(v, d)) if v is not None and f1 <= f < f2 else v)
+                   for f, v in out.items()}
+        elif kind == "wait":
+            _, _, f, n = rest
+            f, n = int(f), int(n)
+            prev = dict(out)
+            out = {fr: (prev[fr] if fr <= f else prev[f] if fr <= f + n else prev.get(fr - n))
+                   for fr in prev}
+        else:
+            raise ValueError(op)
+    return out

@@ -18,5 +18,5 @@
   `kpridAutoPlay`, обработка в studio.cpp:1589).
 - Выгрузка кадров `FWriteBmps` / `cel%04d.dib` (movie.cpp:5491) собрана только под `#ifdef DEBUG`.
   В `relwithdebinfo` её нет. Нужен либо Debug-сборка, либо собственный захват кадров. Проверить.
-- Контент: content-files/ (133 МБ), samples/, projects/ лежат в репозитории (MIT, см. LICENSE и THIRD_PARTY_LICENSES.txt).
+- Контент: content-files/ (133 МБ), samples/, projects/ лежат в репозитории (права НЕ подтверждены, см. 002-asset-provenance.md; MIT относится к коду).
   Происхождение каждого ассета выбранной сцены ещё не проверено.

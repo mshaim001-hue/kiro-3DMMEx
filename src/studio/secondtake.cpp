@@ -23,8 +23,20 @@ static bool _FDumpEvents(PMVIE pmvie, const char *pszPath)
             return false;
         }
         PSCEN pscen = pmvie->Pscen();
-        fprintf(pf, "scene %d frames %d %d actors %d\n", (int)iscen, (int)pscen->NfrmFirst(), (int)pscen->NfrmLast(),
-                (int)pscen->Cactr());
+        STN stnBkgd;
+        int32_t icam = -1, ccam = -1;
+        TAG tagBkgd;
+        ClearPb(&tagBkgd, SIZEOF(tagBkgd));
+        if (pscen->Pbkgd() != pvNil)
+        {
+            pscen->Pbkgd()->GetName(&stnBkgd);
+            icam = pscen->Pbkgd()->Icam();
+            ccam = pscen->Pbkgd()->Ccam();
+        }
+        pscen->FGetTagBkgd(&tagBkgd);
+        fprintf(pf, "scene %d frames %d %d actors %d bkgd \"%s\" cno 0x%x cam %d/%d\n", (int)iscen,
+                (int)pscen->NfrmFirst(), (int)pscen->NfrmLast(), (int)pscen->Cactr(), stnBkgd.Psz(),
+                (unsigned)tagBkgd.cno, (int)icam, (int)ccam);
         PGL pgl = pscen->PglRollCall();
         for (int32_t iactr = 0; pgl != pvNil && iactr < pgl->IvMac(); iactr++)
         {
@@ -86,8 +98,15 @@ static bool _FApplyOp(PMVIE pmvie, const std::string &op)
         start = pos + 1;
     }
     v.push_back(op.substr(start));
-    if (!pmvie->FSwitchScen(0))
+    if (v.size() < 2)
         return false;
+    int32_t iscen = atoi(v[1].c_str());
+    if (iscen < 0 || iscen >= pmvie->Cscen() || !pmvie->FSwitchScen(iscen))
+    {
+        fprintf(stderr, "secondtake: bad scene %d\n", (int)iscen);
+        return false;
+    }
+    v.erase(v.begin() + 1);
     PSCEN pscen = pmvie->Pscen();
     if (v[0] == "move" && v.size() == 7)
     {

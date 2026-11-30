@@ -22,7 +22,7 @@ const int32_t kcnoStTmpl = 0x53540101;
 struct STSCENE
 {
     double xCam = 0.0, yCam = 2.0, zCam = 16.0;
-    double fovDeg = 50.0, hither = 1.0, yon = 100.0;
+    double fovDeg = 50.0, hither = 1.0, yon = 1000.0;
     // column: axis-aligned box
     double x0 = -0.7, x1 = 0.7, y0 = 0.0, y1 = 7.0, z0 = -0.7, z1 = 0.7;
     int32_t dxp = 544, dyp = 306;
@@ -411,20 +411,32 @@ static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
     // Place at start point, then record nfrm steps.
     BRS xr, yr, zr;
     pactr->GetXyzWorld(&xr, &yr, &zr);
+    fprintf(stderr, "secondtake: placed at %.3f %.3f %.3f\n", BrScalarToFloat(xr), BrScalarToFloat(yr), BrScalarToFloat(zr));
     bool fMoved;
     fOk = pactr->FMoveRoute(BrsSub(BrFloatToScalar(x0), xr), rZero, BrsSub(BrFloatToScalar(z0), zr), &fMoved,
                             fmafEntireSubrte);
+    pactr->GetXyzWorld(&xr, &yr, &zr);
+    fprintf(stderr, "secondtake: start at %.3f %.3f %.3f (move ok=%d)\n", BrScalarToFloat(xr), BrScalarToFloat(yr),
+            BrScalarToFloat(zr), (int)fOk);
     PACTR pactrRestore = pvNil;
     fOk = fOk && pactr->FDup(&pactrRestore);
     uint32_t ts = 1000;
     fOk = fOk && pactr->FBeginRecord(ts, fTrue, pactrRestore);
+    // FRecordMove smooths the delta as (previous + 2 * new) / 3 and inserts one route point of the template
+    // step (0.5) per call when the smoothed delta is at least one step. Feed 1.0 per frame along (dx, dz).
+    double len = sqrt(dx * dx + dz * dz);
+    if (len <= 0)
+        len = 1;
+    int cLonger = 0;
     for (int i = 0; fOk && i < nfrm; i++)
     {
         bool fLonger, fStep;
         ts += kdtsSecond / kfps;
-        fOk = pactr->FRecordMove(BrFloatToScalar(dx), rZero, BrFloatToScalar(dz), fmafNil, ts, &fLonger, &fStep,
-                                 pactrRestore);
+        fOk = pactr->FRecordMove(BrFloatToScalar(dx / len), rZero, BrFloatToScalar(dz / len), fmafNil, ts, &fLonger,
+                                 &fStep, pactrRestore);
+        cLonger += fLonger ? 1 : 0;
     }
+    fprintf(stderr, "secondtake: route points added %d\n", cLonger);
     fOk = fOk && pactr->FEndRecord(fTrue, pactrRestore);
     ReleasePpo(&pactrRestore);
     fprintf(stderr, "secondtake: recorded %d frames ok=%d scene frames %d..%d\n", nfrm, (int)fOk,

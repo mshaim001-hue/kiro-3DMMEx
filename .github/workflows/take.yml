@@ -1,20 +1,30 @@
 name: take
+# Renders use 3D Movie Maker content whose redistribution rights are NOT confirmed
+# (.kiro/decisions/002-asset-provenance.md). Rendered frames, MP4 and .3mm files are therefore
+# only uploaded AES-256 encrypted with the RENDER_KEY secret. Public artifacts: text metrics only.
 on:
   workflow_dispatch:
     inputs:
       inspect:
         description: "Dump events of all sample/project movies"
-        default: "true"
+        default: "false"
       movie:
-        default: samples/bongo.3mm
-      ops_a:
+        default: projects/jog.3mm
+      takes:
+        description: "'|'-separated name=ops, e.g. a=move:0:0:100:125:6:0:0|b=wait:0:0:100:9"
         default: ""
-      ops_b:
+      track:
+        description: "S:A actor to track per frame (position dump)"
+        default: "0:0"
+      keep_frames:
+        description: "comma-separated frame indices to keep (encrypted)"
         default: ""
 jobs:
   take:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      SECONDTAKE_TRACK: ${{ inputs.track }}
     steps:
       - uses: actions/checkout@v4
       - name: Dependencies
@@ -35,35 +45,59 @@ jobs:
           mkdir -p out/inspect
           for m in samples/*.3mm projects/*.3mm; do
             n=$(echo "$m" | tr / _)
-            SECONDTAKE_DUMP_EVENTS="$PWD/out/inspect/$n.txt" timeout 120 xvfb-run -a \
+            SECONDTAKE_TRACK= SECONDTAKE_DUMP_EVENTS="$PWD/out/inspect/$n.txt" timeout 120 xvfb-run -a \
               dist/sdl-debug/3dmovie -A "$PWD/$m" 2>&1 | grep -E "secondtake|erc=" || true
-            head -3 "out/inspect/$n.txt" 2>/dev/null | sed "s#^#$n: #"; grep "^actor" "out/inspect/$n.txt" 2>/dev/null | sed "s#^#$n: #"
           done
-      - name: Original take
-        if: inputs.ops_a != '' || inputs.ops_b != ''
-        run: scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "" out/orig
-      - name: Take A
-        if: inputs.ops_a != ''
-        run: scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "${{ inputs.ops_a }}" out/a
-      - name: Take B
-        if: inputs.ops_b != ''
-        run: scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "${{ inputs.ops_b }}" out/b
-      - name: Compare events
-        if: inputs.ops_a != ''
+      - name: Takes
+        if: inputs.takes != ''
+        run: |
+          scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "" out/orig
+          IFS='|' read -ra TAKES <<< "${{ inputs.takes }}"
+          for t in "${TAKES[@]}"; do
+            scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "${t#*=}" "out/${t%%=*}"
+          done
+      - name: Compare
+        if: inputs.takes != ''
         run: |
           cd out
-          diff orig/events.txt a/events.txt && echo "NO EVENT DIFF" || true
-          [ -d b ] && { diff a/events.txt b/events.txt || true; } || true
-          for d in orig a b; do [ -d $d ] && md5sum $d/frames/cel*.dib | cut -d' ' -f1 > $d/frames.md5 || true; done
-          [ -d b ] && echo "A vs B differing frames: $(paste a/frames.md5 b/frames.md5 | awk '$1!=$2' | wc -l)" || true
-          echo "orig vs A differing frames: $(paste orig/frames.md5 a/frames.md5 | awk '$1!=$2' | wc -l)"
+          for d in */; do d=${d%/}; [ -d $d/frames ] && md5sum $d/frames/cel*.dib | cut -d' ' -f1 > $d/frames.md5; done
+          for d in */; do d=${d%/}; { [ "$d" = orig ] || [ "$d" = inspect ]; } && continue
+            echo "=== $d"
+            diff <(grep -v '^pos' orig/events.txt) <(grep -v '^pos' $d/events.txt) || true
+            echo "frames orig=$(wc -l < orig/frames.md5) $d=$(wc -l < $d/frames.md5)"
+            echo "differing frames vs orig: $(paste orig/frames.md5 $d/frames.md5 | awk '$1!=$2' | wc -l)"
+            echo "first/last differing index: $(paste orig/frames.md5 $d/frames.md5 | awk '$1!=$2{print NR-1}' | sed -n '1p;$p' | tr '\n' ' ')"
+          done | tee metrics.txt
+          for d in */; do d=${d%/}; [ -f $d/events.txt ] && grep '^pos' $d/events.txt > $d/pos.txt || true; done
+          cols="orig/pos.txt"; for d in */; do d=${d%/}; [ "$d" != orig ] && [ -f $d/pos.txt ] && cols="$cols $d/pos.txt"; done
+          paste $cols > pos-side-by-side.txt || true
+      - name: Encrypt renders
+        if: always() && inputs.takes != ''
+        env:
+          RENDER_KEY: ${{ secrets.RENDER_KEY }}
+        run: |
+          cd out
+          mkdir -p keep
+          IFS=',' read -ra KF <<< "${{ inputs.keep_frames }}"
+          for d in */; do d=${d%/}; [ -d $d/frames ] || continue
+            for k in "${KF[@]}"; do f=$(printf "%s/frames/cel%04d.dib" $d $k); [ -f $f ] && cp $f keep/$d-$k.bmp; done
+          done
+          tar czf renders.tgz keep $(ls */take.mp4 */take.3mm 2>/dev/null)
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:RENDER_KEY -in renders.tgz -out renders.tgz.enc
+          rm renders.tgz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: take-results
-          retention-days: 3
+          name: take-metrics
+          retention-days: 7
           path: |
             out/inspect/*.txt
             out/*/events.txt
-            out/*/take.mp4
-            out/*/take.3mm
+            out/metrics.txt
+            out/pos-side-by-side.txt
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.takes != ''
+        with:
+          name: renders-encrypted
+          retention-days: 3
+          path: out/renders.tgz.enc

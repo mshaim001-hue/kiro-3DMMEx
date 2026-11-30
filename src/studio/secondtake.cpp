@@ -159,15 +159,72 @@ static bool _FApplyOp(PMVIE pmvie, const std::string &op)
         PACTR pactr = _PactrIndex(pscen, iactr);
         if (pactr == pvNil || n <= 0)
             return false;
-        if (!_FGoto(pscen, f) || !pactr->FSetStep(rZero))
+        pscen->SelectActr(pactr);
+        if (!_FGoto(pscen, f))
             return false;
-        if (!_FGoto(pscen, f + n) || !pactr->FSetStep(kdwrNil))
+        // Restore values in effect before the pause: last step / freeze event before the current one.
+        int32_t iaevCur, nfrmCur;
+        RTEL rtelCur;
+        pactr->GetCurInspect(&iaevCur, &rtelCur, &nfrmCur);
+        PGG pgg = pactr->PggaevInspect();
+        BRS dwrPrev = kdwrNil;
+        int32_t fFrzPrev = fFalse;
+        for (int32_t i = 0; i < iaevCur && i < pgg->IvMac(); i++)
+        {
+            AEV *paev = (AEV *)pgg->QvFixedGet(i);
+            if (paev->aet == aetStep)
+                pgg->Get(i, &dwrPrev);
+            else if (paev->aet == aetFreeze)
+                pgg->Get(i, &fFrzPrev);
+            else if (paev->aet == aetAdd)
+            {
+                dwrPrev = kdwrNil;
+                fFrzPrev = fFalse;
+            }
+        }
+        _Trace("wait goto f", pactr);
+        if (!pactr->FSetStep(rZero) || !pactr->FSetFreezeSt(true))
             return false;
-        fprintf(stderr, "secondtake: wait actor %d at %d for %d frames\n", (int)iactr, (int)f, (int)n);
+        if (!_FGoto(pscen, f + n))
+            return false;
+        _Trace("wait goto f+n", pactr);
+        if (!pactr->FSetStep(dwrPrev) || !pactr->FSetFreezeSt(FPure(fFrzPrev)))
+            return false;
+        fprintf(stderr, "secondtake: wait actor %d at %d for %d frames (restore step %.4f freeze %d)\n", (int)iactr,
+                (int)f, (int)n, BrScalarToFloat(dwrPrev), (int)fFrzPrev);
         return true;
     }
     fprintf(stderr, "secondtake: bad op '%s'\n", op.c_str());
     return false;
+}
+
+static bool _FTrack(PMVIE pmvie, const char *pszSpec, const char *pszPath)
+{
+    int32_t iscen = 0, iactr = 0;
+    if (sscanf(pszSpec, "%d:%d", &iscen, &iactr) != 2 || !pmvie->FSwitchScen(iscen))
+        return false;
+    PSCEN pscen = pmvie->Pscen();
+    FILE *pf = fopen(pszPath, "a");
+    if (pf == nullptr)
+        return false;
+    for (int32_t nfrm = pscen->NfrmFirst(); nfrm <= pscen->NfrmLast(); nfrm++)
+    {
+        if (!pscen->FGotoFrm(nfrm))
+            break;
+        PACTR pactr = _PactrIndex(pscen, iactr);
+        if (pactr == pvNil)
+            break;
+        if (!pactr->FOnStage())
+        {
+            fprintf(pf, "pos %d offstage\n", (int)nfrm);
+            continue;
+        }
+        BRS xr, yr, zr;
+        pactr->GetXyzWorld(&xr, &yr, &zr);
+        fprintf(pf, "pos %d %.4f %.4f %.4f\n", (int)nfrm, BrScalarToFloat(xr), BrScalarToFloat(yr), BrScalarToFloat(zr));
+    }
+    fclose(pf);
+    return true;
 }
 
 bool SecondTakeRun(STDIO *pstdio, int32_t *plwExit)
@@ -217,6 +274,12 @@ bool SecondTakeRun(STDIO *pstdio, int32_t *plwExit)
     if (pszDump != nullptr && !_FDumpEvents(pmvie, pszDump))
     {
         fprintf(stderr, "secondtake: dump failed\n");
+        return true;
+    }
+    const char *pszTrack = getenv("SECONDTAKE_TRACK");
+    if (pszDump != nullptr && pszTrack != nullptr && !_FTrack(pmvie, pszTrack, pszDump))
+    {
+        fprintf(stderr, "secondtake: track failed\n");
         return true;
     }
     *plwExit = 0;

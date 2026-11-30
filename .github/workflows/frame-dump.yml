@@ -1,4 +1,5 @@
 name: frame-dump
+# No uploads: renders contain assets with unconfirmed rights. Prints frame counts only.
 on:
   workflow_dispatch:
 jobs:
@@ -13,33 +14,15 @@ jobs:
           echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | sudo debconf-set-selections
           sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
-            libfontconfig-dev zenity xvfb ffmpeg ttf-mscorefonts-installer
+            libfontconfig-dev zenity xvfb ttf-mscorefonts-installer
           fc-cache -f
       - name: Build sdl-debug
         run: |
           cmake --preset sdl-debug
           cmake --build build/sdl-debug --target install
-      - name: Dump frames under Xvfb
+      - name: Dump frames under Xvfb (no upload)
         run: |
           mkdir -p out && cd out
-          set +e
           SECONDTAKE_DUMP_FRAMES=1 timeout 300 xvfb-run -a -s "-screen 0 1280x960x24" \
             "$GITHUB_WORKSPACE/dist/sdl-debug/3dmovie" -A "$GITHUB_WORKSPACE/samples/bongo.3mm" 2>&1 | grep -v "ALSA lib"
-          echo "exit=${PIPESTATUS[0]}"
-          set -e
-          echo "frames: $(ls cel*.dib 2>/dev/null | wc -l)"
-          echo "distinct frames (md5): $(md5sum cel*.dib | awk '{print $1}' | sort -u | wc -l)"
-          ls -l cel*.dib | head -5
-          file cel0000.dib || true
-      - name: Encode silent MP4 with FFmpeg (sanity)
-        run: |
-          cd out
-          ffmpeg -y -framerate 6 -f image2 -c:v bmp -i cel%04d.dib -pix_fmt yuv420p -an bongo_frames.mp4 2>&1 | tail -5
-          cp cel0000.dib first.bmp; cp "$(ls cel*.dib | tail -1)" last.bmp; cp "$(ls cel*.dib | sed -n "$(( $(ls cel*.dib | wc -l) / 2 ))p")" mid.bmp
-          ls -l bongo_frames.mp4
-      - uses: actions/upload-artifact@v4
-        with:
-          name: frames-bongo
-          path: |
-            out/bongo_frames.mp4
-            out/*.bmp
+          echo "frames: $(ls cel*.dib | wc -l) distinct: $(md5sum cel*.dib | cut -d' ' -f1 | sort -u | wc -l)"

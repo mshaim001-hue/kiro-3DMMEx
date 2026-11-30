@@ -571,6 +571,11 @@ class ACTR : public ACTR_PAR
     {
         return _pglrpt;
     }
+    // Second Take: public wrapper for the freeze event (same as _FFreeze/_FUnfreeze)
+    bool FSetFreezeSt(bool fFreeze)
+    {
+        return fFreeze ? _FFreeze() : _FUnfreeze();
+    }
     void GetCurInspect(int32_t *piaevCur, RTEL *prtelCur, int32_t *pnfrmCur)
     {
         *piaevCur = _iaevCur;

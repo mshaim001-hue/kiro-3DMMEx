@@ -11,7 +11,9 @@ from secondtake.plan import (EditError, EditParams, Manifest, Actor, Obstacle, p
 
 JOG = Manifest(movie="projects/jog.3mm", camera="2/32",
                actors=(Actor("Fabrice the Rat", scene=0, index=0, first_frame=87, last_frame=139),),
-               obstacles=(Obstacle("колонна", occlusion_verified=False),))
+               obstacles=(Obstacle("колонна", occlusion_verified=True, behind_offset=(50.0, 0.0, 0.0),
+                                   peek_offsets={"left": (0.0, 0.0, 0.0)}),
+                          Obstacle("лоток", occlusion_verified=False)))
 
 quarter_seconds = st.integers(min_value=0, max_value=200).map(lambda q: Decimal(q) / 4)
 decimals = st.decimals(min_value=0, max_value=60, places=3, allow_nan=False, allow_infinity=False)
@@ -71,10 +73,20 @@ def test_unknown_actor_and_unverified_obstacle_rejected():
         plan(EditParams(actor="Bob", pause_s=Decimal(1)), JOG)
     assert "Fabrice" in e.value.problems[0]
     with pytest.raises(EditError) as e:
-        plan(EditParams(actor="Fabrice the Rat", behind="колонна", behind_from_s=Decimal(1),
+        plan(EditParams(actor="Fabrice the Rat", behind="лоток", behind_from_s=Decimal(1),
                         behind_to_s=Decimal(3)), JOG)
     assert "не подтверждено" in e.value.problems[0]
-    assert all("за объектом" not in x for x in e.value.examples)
+    assert all("лоток" not in x for x in e.value.examples)
+    with pytest.raises(EditError) as e:
+        plan(EditParams(actor="Fabrice the Rat", behind="колонна", behind_from_s=Decimal(1),
+                        behind_to_s=Decimal(8), peek="right"), JOG)
+    assert any("right" in p for p in e.value.problems)
+
+
+def test_behind_column_peek_left():
+    ops = plan(EditParams(actor="Fabrice the Rat", behind="колонна", behind_from_s=Decimal("1.5"),
+                          behind_to_s=Decimal("8"), peek="left"), JOG)
+    assert ops == ["move:0:0:96:135:50:0:0"]
 
 
 def test_demo_commands():

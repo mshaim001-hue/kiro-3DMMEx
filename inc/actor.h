@@ -576,6 +576,16 @@ class ACTR : public ACTR_PAR
     {
         return fFreeze ? _FFreeze() : _FUnfreeze();
     }
+    // Second Take: world position with the correct z term. ACTR::GetXyzWorld adds _dxyzRte.dyr to z
+    // (actor.cpp); that engine code is left unchanged.
+    void GetXyzWorldInspect(BRS *pxr, BRS *pyr, BRS *pzr)
+    {
+        XYZ xyz;
+        _GetXyzFromRtel(&_rtelCur, &xyz);
+        *pxr = BrsAdd(xyz.dxr, _dxyzRte.dxr);
+        *pyr = BrsAdd(xyz.dyr, _dxyzRte.dyr);
+        *pzr = BrsAdd(xyz.dzr, _dxyzRte.dzr);
+    }
     void GetCurInspect(int32_t *piaevCur, RTEL *prtelCur, int32_t *pnfrmCur)
     {
         *piaevCur = _iaevCur;

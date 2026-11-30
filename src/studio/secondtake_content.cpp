@@ -250,6 +250,45 @@ static PMODL _PmodlCube(double r)
     return MODL::PmodlNew(8, rgbrv, 12, rgbrf);
 }
 
+static bool _FWriteBmdlDisk(PCFL pcfl, PMODL pmodl, CNO cno)
+{
+    PBMDL pbmdl = pmodl->Pbmdl();
+    int32_t cver = pbmdl->nprepared_vertices, cfac = pbmdl->nprepared_faces;
+    int32_t cb = SIZEOF(MODLF) + cver * SIZEOF(BRV) + cfac * SIZEOF(BRFF);
+    uint8_t *pb = pvNil;
+    if (!FAllocPv((void **)&pb, cb, fmemClear, mprNormal))
+        return false;
+    MODLF *pmodlf = (MODLF *)pb;
+    pmodlf->bo = kboCur;
+    pmodlf->osk = koskCur;
+    pmodlf->cver = (int16_t)cver;
+    pmodlf->cfac = (int16_t)cfac;
+    pmodlf->rRadius = pbmdl->radius;
+    pmodlf->brb = pbmdl->bounds;
+    pmodlf->bvec3Pivot = pbmdl->pivot;
+    CopyPb(pbmdl->prepared_vertices, pb + SIZEOF(MODLF), cver * SIZEOF(BRV));
+    BRFF *pbrff = (BRFF *)(pb + SIZEOF(MODLF) + cver * SIZEOF(BRV));
+    for (int32_t i = 0; i < cfac; i++)
+    {
+        BRF *pbrf = &pbmdl->prepared_faces[i];
+        for (int j = 0; j < 3; j++)
+        {
+            pbrff[i].vertices[j] = pbrf->vertices[j];
+            pbrff[i].edges[j] = pbrf->edges[j];
+        }
+        pbrff[i].material = 0;
+        pbrff[i].smoothing = pbrf->smoothing;
+        pbrff[i].flags = pbrf->flags;
+        pbrff[i].n = pbrf->n;
+        pbrff[i].d = pbrf->d;
+    }
+    bool fOk = pcfl->FPutPv(pb, cb, kctgBmdl, cno);
+    fprintf(stderr, "secondtake: bmdl %d verts %d faces radius %.3f\n", (int)cver, (int)cfac,
+            BrScalarToFloat(pbmdl->radius));
+    FreePpv((void **)&pb);
+    return fOk;
+}
+
 static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
 {
     CNO cno, cnoCmtl, cnoActn;
@@ -297,8 +336,10 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
     PMODL pmodl = _PmodlCube(0.6);
     if (pmodl == pvNil)
         return false;
+    // MODL::FWrite copies in-memory br_face (pointer-sized material field) while MODL::_FInit reads
+    // the 32-byte on-disk BRFF, so on 64-bit builds faces come back shifted. Write the on-disk layout.
     cno = cnoTmpl; // any free cno for kctgBmdl
-    if (!pmodl->FWrite(pcfl, kctgBmdl, cno) || !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgBmdl, cno, 0))
+    if (!_FWriteBmdlDisk(pcfl, pmodl, cno) || !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgBmdl, cno, 0))
         return false;
     ReleasePpo(&pmodl);
     // ACTN chid 0: one cel, step 0.5 per frame (route speed 3 units/s at 6 fps)
@@ -410,12 +451,12 @@ static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
     }
     // Place at start point, then record nfrm steps.
     BRS xr, yr, zr;
-    pactr->GetXyzWorld(&xr, &yr, &zr);
+    pactr->GetXyzWorldInspect(&xr, &yr, &zr);
     fprintf(stderr, "secondtake: placed at %.3f %.3f %.3f\n", BrScalarToFloat(xr), BrScalarToFloat(yr), BrScalarToFloat(zr));
     bool fMoved;
     fOk = pactr->FMoveRoute(BrsSub(BrFloatToScalar(x0), xr), rZero, BrsSub(BrFloatToScalar(z0), zr), &fMoved,
                             fmafEntireSubrte);
-    pactr->GetXyzWorld(&xr, &yr, &zr);
+    pactr->GetXyzWorldInspect(&xr, &yr, &zr);
     fprintf(stderr, "secondtake: start at %.3f %.3f %.3f (move ok=%d)\n", BrScalarToFloat(xr), BrScalarToFloat(yr),
             BrScalarToFloat(zr), (int)fOk);
     PACTR pactrRestore = pvNil;

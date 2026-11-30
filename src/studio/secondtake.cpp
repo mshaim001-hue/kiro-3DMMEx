@@ -220,7 +220,7 @@ static bool _FTrack(PMVIE pmvie, const char *pszSpec, const char *pszPath)
             continue;
         }
         BRS xr, yr, zr;
-        pactr->GetXyzWorld(&xr, &yr, &zr);
+        pactr->GetXyzWorldInspect(&xr, &yr, &zr);
         fprintf(pf, "pos %d %.4f %.4f %.4f\n", (int)nfrm, BrScalarToFloat(xr), BrScalarToFloat(yr), BrScalarToFloat(zr));
     }
     fclose(pf);

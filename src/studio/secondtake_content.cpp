@@ -417,14 +417,14 @@ static bool _FDumpBkgd(PMVIE pmvie, const char *pszOut)
     return true;
 }
 
-// SECONDTAKE_NEW="bkgdcno:x0:z0:dx:dz:nfrm" (hex cno). The movie gets one scene with our background,
+// SECONDTAKE_NEW="bkgdcno:x0:z0:dx:dz:nfrm[:tail]" (hex cno). The movie gets one scene with our background,
 // camera 0, and the cube recorded along a straight line from (x0, 0, z0): nfrm frames of (dx, dz).
 static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
 {
     unsigned cnoBkgd = 0;
     double x0, z0, dx, dz;
-    int nfrm;
-    if (sscanf(pszSpec, "%x:%lf:%lf:%lf:%lf:%d", &cnoBkgd, &x0, &z0, &dx, &dz, &nfrm) != 6)
+    int nfrm, ctail = 0;
+    if (sscanf(pszSpec, "%x:%lf:%lf:%lf:%lf:%d:%d", &cnoBkgd, &x0, &z0, &dx, &dz, &nfrm, &ctail) < 6)
         return false;
     PMVIE pmvie = MVIE::PmvieNew(vpapp->FSlowCPU(), pstdio->Pmvie()->Pmcc());
     if (pmvie == pvNil)
@@ -478,6 +478,18 @@ static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
         cLonger += fLonger ? 1 : 0;
     }
     fprintf(stderr, "secondtake: route points added %d\n", cLonger);
+    // Tail: frames where the cube stands still at the end of the route, so a later pause can push the
+    // remaining motion into the scene instead of cutting it. FRecordMove adds a frame without a route
+    // point when the delta is below one step and at least kdtsThreshRte has passed since the last insert.
+    int cTail = 0;
+    for (int i = 0; fOk && i < ctail; i++)
+    {
+        bool fLonger, fStep;
+        ts += kdtsThreshRte + 1;
+        fOk = pactr->FRecordMove(rZero, rZero, rZero, fmafNil, ts, &fLonger, &fStep, pactrRestore);
+        cTail += fStep ? 1 : 0;
+    }
+    fprintf(stderr, "secondtake: tail frames added %d of %d\n", cTail, ctail);
     fOk = fOk && pactr->FEndRecord(fTrue, pactrRestore);
     ReleasePpo(&pactrRestore);
     fprintf(stderr, "secondtake: recorded %d frames ok=%d scene frames %d..%d\n", nfrm, (int)fOk,

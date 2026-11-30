@@ -6,12 +6,12 @@ on:
     inputs:
       movies:
         description: "'|'-separated name=bkgdcno:x0:z0:dx:dz:nfrm"
-        default: "front=53540001:6:2:-0.5:0:24|behind=53540001:6:-2:-0.5:0:24"
+        default: "front=53540001:6:2:-0.5:0:24:20|behind=53540001:6:-2:-0.5:0:24:20"
       takes:
         description: "optional: movie|name=ops|name=ops (secondtake-take.sh on one created movie)"
-        default: ""
+        default: "front|b=move:0:0:2:-1:0:0:-4|bw15=move:0:0:2:-1:0:0:-4;wait:0:0:13:9|bw225=move:0:0:2:-1:0:0:-4;wait:0:0:13:14"
       keep_frames:
-        default: "0,4,8,10,12,14,16,20,23"
+        default: "8,12,13,14,16,18,20,22,24,26,28,30,32,36,40"
 jobs:
   own:
     runs-on: ubuntu-latest
@@ -71,6 +71,8 @@ jobs:
           SECONDTAKE_TRACK=0:0 scripts/secondtake-take.sh dist/sdl-debug/3dmovie "$mv" "" out/t-orig
           for t in "${T[@]:1}"; do SECONDTAKE_TRACK=0:0 scripts/secondtake-take.sh dist/sdl-debug/3dmovie "$mv" "${t#*=}" "out/t-${t%%=*}"; done
           for d in out/t-*/; do grep -E "^scene|^actor" $d/events.txt | sed "s#^#$d: #"; done
+          echo "frame | x,z per take"; cols=""; for d in out/t-*/; do grep '^pos' $d/events.txt | awk '{print $3","$5}' > $d/xz.txt; cols="$cols $d/xz.txt"; done
+          echo "takes: $(ls -d out/t-*/ | xargs -n1 basename | tr '\n' ' ')"; paste -d' ' <(seq 1 60) $cols | head -60
       - name: Keep frames as PNG
         if: always()
         run: |

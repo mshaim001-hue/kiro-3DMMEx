@@ -895,8 +895,70 @@ LFail:
         ReleasePpo(&pfil);
     }
     return fRet;
-#endif // WIN
-#ifdef MAC
+#elif !defined(MAC)
+    // Portable implementation for non-Windows platforms (Second Take): writes an
+    // 8-bit BI_RGB BMP with explicit little-endian headers.
+    Assert(pglclr->CbEntry() == SIZEOF(CLR), "Unexpected palette entry size");
+    const int32_t cbHdr = 14 + 40;
+    const int32_t cbPal = 4 * 256;
+    const int32_t cbRow = CbRoundToLong(dxp);
+    const int32_t cbSrc = cbRow * dyp;
+    uint8_t rgbHdr[14 + 40];
+    ClearPb(rgbHdr, SIZEOF(rgbHdr));
+    auto put16 = [&](int32_t ib, uint32_t lu) {
+        rgbHdr[ib] = (uint8_t)(lu & 0xFF);
+        rgbHdr[ib + 1] = (uint8_t)((lu >> 8) & 0xFF);
+    };
+    auto put32 = [&](int32_t ib, uint32_t lu) {
+        put16(ib, lu & 0xFFFF);
+        put16(ib + 2, lu >> 16);
+    };
+    rgbHdr[0] = 'B';
+    rgbHdr[1] = 'M';
+    put32(2, cbHdr + cbPal + cbSrc); // bfSize
+    put32(10, cbHdr + cbPal);        // bfOffBits
+    put32(14, 40);                   // biSize
+    put32(18, (uint32_t)dxp);        // biWidth
+    put32(22, (uint32_t)dyp);        // biHeight (positive: bottom-up)
+    put16(26, 1);                    // biPlanes
+    put16(28, 8);                    // biBitCount
+    put32(30, 0);                    // biCompression = BI_RGB
+    put32(46, 256);                  // biClrUsed
+    put32(50, 256);                  // biClrImportant
+    bool fRet = fFalse;
+    PFIL pfil = pvNil;
+    FP fpCur = 0;
+    if (pvNil == (pfil = FIL::PfilCreate(pfni)))
+        goto LFail;
+    if (!pfil->FWriteRgbSeq(rgbHdr, SIZEOF(rgbHdr), &fpCur))
+        goto LFail;
+    if (!pfil->FWriteRgbSeq(pglclr->PvLock(0), cbPal, &fpCur))
+    {
+        pglclr->Unlock();
+        goto LFail;
+    }
+    pglclr->Unlock();
+    if (fUpsideDown)
+    {
+        uint8_t *pbCur = prgb + dyp * cbRow;
+        fRet = fTrue;
+        while (pbCur > prgb && fRet)
+        {
+            pbCur -= cbRow;
+            fRet = pfil->FWriteRgbSeq(pbCur, cbRow, &fpCur);
+        }
+    }
+    else
+        fRet = pfil->FWriteRgbSeq(prgb, cbSrc, &fpCur);
+LFail:
+    if (pfil != pvNil)
+    {
+        if (!fRet)
+            pfil->SetTemp();
+        ReleasePpo(&pfil);
+    }
+    return fRet;
+#else  // MAC
     RawRtn(); // REVIEW peted: Mac FWriteBitmap NYI
     return fFalse;
 #endif // MAC

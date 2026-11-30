@@ -34,13 +34,12 @@ jobs:
       - name: Encode silent MP4 with FFmpeg (sanity)
         run: |
           cd out
-          ffmpeg -y -framerate 12 -i cel%04d.dib -pix_fmt yuv420p -an bongo_frames.mp4 2>&1 | tail -5
-          ffmpeg -y -i cel0000.dib first.png; ffmpeg -y -i "$(ls cel*.dib | tail -1)" last.png
+          ffmpeg -y -framerate 6 -f image2 -c:v bmp -i cel%04d.dib -pix_fmt yuv420p -an bongo_frames.mp4 2>&1 | tail -5
+          cp cel0000.dib first.bmp; cp "$(ls cel*.dib | tail -1)" last.bmp; cp "$(ls cel*.dib | sed -n "$(( $(ls cel*.dib | wc -l) / 2 ))p")" mid.bmp
           ls -l bongo_frames.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: frames-bongo
           path: |
             out/bongo_frames.mp4
-            out/first.png
-            out/last.png
+            out/*.bmp

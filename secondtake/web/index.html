@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Second Take</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 24px auto; max-width: 1180px; padding: 0 16px; color: #1d1d1f; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .muted { color: #666; font-size: 13px; }
+  form { display: flex; gap: 8px; margin: 16px 0 6px; }
+  input[type=text] { flex: 1; font-size: 16px; padding: 8px 10px; }
+  button { font-size: 16px; padding: 8px 16px; }
+  .takes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  video { width: 100%; background: #000; image-rendering: pixelated; }
+  pre { background: #f4f4f6; padding: 8px; overflow: auto; font-size: 12px; }
+  .err { background: #fff2f0; border: 1px solid #f2b8b5; padding: 8px 12px; }
+  .warn { background: #fff8e1; border: 1px solid #f0d58c; padding: 8px 12px; }
+  .ok { background: #eef8ee; border: 1px solid #b9e0b9; padding: 8px 12px; }
+  li.ex { cursor: pointer; text-decoration: underline dotted; }
+</style>
+</head>
+<body>
+<h1>Second Take</h1>
+<div class="muted">Режиссёрская правка обычной фразой → 3D Movie Maker (порт 3DMMEx) пересъёмает дубль в своём движке.</div>
+<div class="muted" id="camera"></div>
+<form id="f"><input type="text" id="cmd" placeholder="Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды" autocomplete="off"><button>Пересъёмка</button></form>
+<div class="muted" id="status"></div>
+<div id="result"></div>
+<div class="takes">
+  <div><b>Исходный дубль</b><video id="v0" controls loop muted></video></div>
+  <div><b>Новый дубль</b> <span id="dl"></span><video id="v1" controls loop muted></video></div>
+</div>
+<p class="muted">Допустимые команды:</p><ul id="ex"></ul>
+<p class="muted" id="prov"></p>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+fetch('/api/scene').then(r => r.json()).then(s => {
+  $('camera').textContent = s.title + ' · ' + s.camera + ' · ' + s.fps + ' кадров/с';
+  $('prov').textContent = 'Материалы: ' + s.provenance;
+  $('v0').src = s.original.mp4;
+  $('ex').innerHTML = s.examples.map(e => `<li class="ex">${esc(e)}</li>`).join('');
+  document.querySelectorAll('li.ex').forEach(li => li.onclick = () => { $('cmd').value = li.textContent; });
+});
+$('f').onsubmit = async ev => {
+  ev.preventDefault();
+  const command = $('cmd').value.trim(); if (!command) return;
+  $('result').innerHTML = ''; $('dl').innerHTML = '';
+  const r = await fetch('/api/take', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({command})});
+  const {id} = await r.json();
+  const t0 = Date.now();
+  for (;;) {
+    const j = await (await fetch('/api/job/' + id)).json();
+    $('status').textContent = `${j.status} · ${Math.round((Date.now() - t0) / 1000)} с`;
+    if (['готово', 'не применено', 'ошибка'].includes(j.status)) { show(j); break; }
+    await new Promise(res => setTimeout(res, 1000));
+  }
+};
+function show(j) {
+  let h = '';
+  if (j.params) h += `<p><b>Распознанные параметры</b></p><pre>${esc(JSON.stringify(j.params, null, 1))}</pre>`;
+  if (j.ops) h += `<p><b>Операции движка</b>: <code>${esc(j.ops.join(' ; '))}</code></p>`;
+  if (j.applied) h += `<div class="ok">${j.applied.map(esc).join('<br>')}</div>`;
+  if (j.warnings && j.warnings.length) h += `<div class="warn">Внимание: ${j.warnings.map(esc).join('<br>')}</div>`;
+  if (j.error) h += `<div class="err"><b>Правка не применена, проект не изменён.</b><br>${j.error.problems.map(esc).join('<br>')}` +
+     (j.error.examples.length ? `<br>Можно, например:<ul>${j.error.examples.map(e => '<li>' + esc(e) + '</li>').join('')}</ul>` : '') + '</div>';
+  if (j.render) h += `<p class="muted">Рендер: ${j.render.frames} кадров за ${j.render.seconds} с · исходник не изменён: ${j.source_unchanged ? 'да' : 'НЕТ'}</p>`;
+  $('result').innerHTML = h;
+  if (j.files) { $('v1').src = j.files.mp4 + '?t=' + Date.now(); $('dl').innerHTML = `<a href="${j.files['3mm']}">скачать .3mm</a>`;
+                 $('v0').currentTime = 0; $('v1').play(); $('v0').play(); }
+}
+</script>
+</body>
+</html>

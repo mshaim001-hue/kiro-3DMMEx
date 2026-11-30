@@ -40,6 +40,8 @@ class Obstacle:
     behind_offset: tuple[float, float, float] = (0.0, 0.0, 0.0)
     # Screen side (camera view) where the actor reappears for each peek side: world offset to apply.
     peek_offsets: dict = field(default_factory=dict)
+    # Frame at which the actor's original path passes the obstacle (default pause point "behind it").
+    pass_frame: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,9 @@ class Manifest:
     actors: tuple[Actor, ...]
     obstacles: tuple[Obstacle, ...] = ()
     fps: int = FPS
+    # Last frame of the scene (fixed length) and last frame in which the actor still moves.
+    scene_last_frame: Optional[int] = None
+    motion_end_frame: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -82,8 +87,47 @@ def supported_examples(manifest: Manifest) -> list[str]:
     ]
     for o in manifest.obstacles:
         if o.occlusion_verified:
-            ex.append(f"{a}: пройди за объектом «{o.name}» и выгляни справа")
+            ex.append(f"{a}: пройди за объектом «{o.name}»")
+            ex.append(f"{a}: пройди за объектом «{o.name}» и замри за ним на 1,5 секунды")
+            sides = {"left": "слева", "right": "справа"}
+            for side in sorted(o.peek_offsets):
+                ex.append(f"{a}: пройди за объектом «{o.name}» и выгляни {sides.get(side, side)}")
     return ex
+
+
+@dataclass(frozen=True)
+class Report:
+    ops: list
+    applied: list  # human-readable lines: what will change
+    warnings: list
+
+
+def _fmt_s(frames: int, fps: int) -> str:
+    return f"{Fraction(frames, fps).__float__():.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+def plan_report(params: EditParams, manifest: Manifest) -> Report:
+    """plan() plus a description of the applied edit and warnings (e.g. motion cut by the fixed scene length)."""
+    ops = plan(params, manifest)
+    fps = manifest.fps
+    applied, warnings = [], []
+    for op in ops:
+        kind, *r = op.split(":")
+        if kind == "move":
+            f1, f2 = int(r[2]), int(r[3])
+            until = "до конца сцены" if f2 < 0 else f"до кадра {f2 - 1}"
+            applied.append(f"{params.actor}: проходит за объектом «{params.behind}» с кадра {f1} {until}")
+        elif kind == "wait":
+            f, n = int(r[2]), int(r[3])
+            req = params.pause_s
+            applied.append(f"{params.actor}: пауза {str(req).replace('.', ',')} с → {n} кадров при {fps} fps "
+                           f"(фактически {_fmt_s(n, fps)} с), стоит на кадрах {f + 1}–{f + n}")
+            if manifest.motion_end_frame is not None and manifest.scene_last_frame is not None:
+                cut = manifest.motion_end_frame + n - manifest.scene_last_frame
+                if cut > 0:
+                    warnings.append(f"длина сцены фиксирована ({manifest.scene_last_frame} кадров): последние {cut} "
+                                    f"кадров движения не войдут в дубль")
+    return Report(ops, applied, warnings)
 
 
 def plan(params: EditParams, manifest: Manifest) -> list[str]:
@@ -108,11 +152,16 @@ def plan(params: EditParams, manifest: Manifest) -> list[str]:
             problems.append(f"перекрытие объектом «{o.name}» не подтверждено рендером")
         else:
             f1 = actor.first_frame + seconds_to_frames(params.behind_from_s or 0, fps)
-            f2 = actor.first_frame + seconds_to_frames(params.behind_to_s or 0, fps)
-            if f1 < keep:
-                problems.append("правка начинается раньше неизменяемого начала")
-            if not (actor.first_frame <= f1 < f2 <= actor.last_frame):
-                problems.append(f"участок {f1}–{f2} вне кадров актёра {actor.first_frame}–{actor.last_frame}")
+            # The add frame (first_frame) carries the actor's add event; route edits start after it.
+            f1 = max(f1, keep, actor.first_frame + 1)
+            if params.behind_to_s is None:
+                f2 = -1  # stay behind until the end of the scene
+                if not (actor.first_frame < f1 <= actor.last_frame):
+                    problems.append(f"начало {f1} вне кадров актёра {actor.first_frame + 1}–{actor.last_frame}")
+            else:
+                f2 = actor.first_frame + seconds_to_frames(params.behind_to_s, fps)
+                if not (actor.first_frame < f1 < f2 <= actor.last_frame):
+                    problems.append(f"участок {f1}–{f2} вне кадров актёра {actor.first_frame + 1}–{actor.last_frame}")
             dx, dy, dz = o.behind_offset
             if params.peek is not None:
                 if params.peek not in o.peek_offsets:
@@ -124,7 +173,15 @@ def plan(params: EditParams, manifest: Manifest) -> list[str]:
 
     if params.pause_s is not None:
         n = seconds_to_frames(params.pause_s, fps)
-        at = actor.first_frame + seconds_to_frames(params.pause_at_s or 0, fps)
+        if params.pause_at_s is not None:
+            at = actor.first_frame + seconds_to_frames(params.pause_at_s, fps)
+        else:
+            o = {x.name.lower(): x for x in manifest.obstacles}.get((params.behind or "").lower())
+            if o is not None and o.pass_frame is not None:
+                at = o.pass_frame
+            else:
+                problems.append("не указано, когда начать паузу (например, «через 2 секунды»)")
+                at = actor.first_frame
         if n <= 0:
             problems.append("пауза короче одного кадра")
         if at < keep:

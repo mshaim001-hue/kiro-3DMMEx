@@ -487,7 +487,7 @@ static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
         bool fLonger, fStep;
         ts += kdtsThreshRte + 1;
         fOk = pactr->FRecordMove(rZero, rZero, rZero, fmafNil, ts, &fLonger, &fStep, pactrRestore);
-        cTail += fStep ? 1 : 0;
+        cTail += fLonger ? 1 : 0; // pfStepFrm: frame advanced
     }
     fprintf(stderr, "secondtake: tail frames added %d of %d\n", cTail, ctail);
     fOk = fOk && pactr->FEndRecord(fTrue, pactrRestore);

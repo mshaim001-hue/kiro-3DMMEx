@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Sends director's notes to a running Second Take server and saves each job (JSON, mp4, 3mm).
+# Usage: demo-e2e.sh <base-url> <outdir> "<note>" ["<note>" ...]
+set -euo pipefail
+BASE="$1"; OUT="$2"; shift 2; mkdir -p "$OUT"; i=0
+for note in "$@"; do i=$((i+1))
+  id=$(curl -sf -X POST "$BASE/api/take" -H 'Content-Type: application/json' \
+       -d "$(python3 -c 'import json,sys; print(json.dumps({"command": sys.argv[1]}))' "$note")" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  for t in $(seq 1 400); do
+    curl -sf "$BASE/api/job/$id" > "$OUT/job$i.json"
+    st=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$OUT/job$i.json")
+    case "$st" in готово|"не применено"|ошибка) break;; esac; sleep 2
+  done
+  python3 - "$OUT/job$i.json" <<'PY'
+import json, sys
+j = json.load(open(sys.argv[1]))
+print(f"--- {j['command']}\n status: {j['status']}")
+for k in ("model", "params", "ops", "applied", "warnings", "error", "source_unchanged"):
+    if k in j: print(f" {k}: {json.dumps(j[k], ensure_ascii=False)}")
+if "render" in j: print(f" render: {j['render']['frames']} frames in {j['render']['seconds']} s")
+if "track" in j:
+    t = j["track"]; print(" track x,z: " + " ".join(f"{f}:{v[0]:g},{v[1]:g}" for f, v in sorted((int(k), v) for k, v in t.items()) if f in (1,2,12,13,14,20,22,23,27,28,30,34,39,45)))
+PY
+  if grep -q '"files"' "$OUT/job$i.json"; then curl -sf "$BASE/files/jobs/$id/take.mp4" -o "$OUT/job$i.mp4"; curl -sf "$BASE/files/jobs/$id/take.3mm" -o "$OUT/job$i.3mm"; fi
+done
+curl -sf "$BASE/files/orig/take.mp4" -o "$OUT/orig.mp4"; curl -sf "$BASE/" -o "$OUT/index.html"; ls -l "$OUT"

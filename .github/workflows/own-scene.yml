@@ -48,6 +48,16 @@ jobs:
             SECONDTAKE_NEW="${m#*=}" SECONDTAKE_OUT="$PWD/out/$n.3mm" timeout 120 xvfb-run -a dist/sdl-debug/3dmovie -A "$PWD/projects/jog.3mm" 2>&1 \
               | grep -E "secondtake|erc=|Assert"; echo "$n exit=${PIPESTATUS[0]}"; ls -l out/$n.3mm || true
           done
+      - name: Diagnose reopen (gdb)
+        run: |
+          sudo apt-get install -y gdb >/dev/null
+          m="$PWD/out/front.3mm"; [ -f "$m" ] || exit 0
+          for mode in "SECONDTAKE_DUMP_EVENTS=$PWD/out/diag-events.txt" "SECONDTAKE_DUMP_EVENTS=$PWD/out/diag-track.txt SECONDTAKE_TRACK=0:0" "SECONDTAKE_DUMP_FRAMES=1"; do
+            echo "=== $mode"
+            (mkdir -p out/diag && cd out/diag && env $mode timeout 180 xvfb-run -a gdb -batch -ex run -ex bt --args "$GITHUB_WORKSPACE/dist/sdl-debug/3dmovie" -A "$m" 2>&1 \
+              | grep -vE "ALSA|jack|Jack|Cannot connect|^\[|New Thread|Thread .* exited|libthread" | tail -25)
+          done
+          head -40 out/diag-events.txt || true
       - name: Reopen and render
         run: |
           IFS='|' read -ra MV <<< "${{ inputs.movies }}"

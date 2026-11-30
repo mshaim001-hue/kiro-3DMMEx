@@ -35,6 +35,7 @@ static uint16_t _ZFromDepth(const STSCENE &s, double d, int32_t lwMode)
 {
     double y = s.yon, h = s.hither;
     double v = (y + h) / (y - h) - 2.0 * y * h / ((y - h) * d); // -1 at hither, +1 at yon
+    // Calibrated on the control scene (run 46459101483): stored = v * 32767, no offset.
     double z = (lwMode == 1) ? v * 32767.0 : 32768.0 + v * 32767.0;
     if (z < 0)
         z = 0;
@@ -125,6 +126,20 @@ static bool _FBuildBkgd(PCFL pcfl, int32_t cnoBkgd, int32_t lwZMode, const char 
         return false;
     stn.SetSz(pszName);
     pcfl->FSetName(kctgBkgd, cnoBkgd, &stn);
+    // BDS (chid 0): no default sound
+    BDSF bdsf;
+    ClearPb(&bdsf, SIZEOF(bdsf));
+    bdsf.bo = kboCur;
+    bdsf.osk = koskCur;
+    bdsf.tagSnd.sid = ksidInvalid;
+    if (!pcfl->FAddPv(&bdsf, SIZEOF(bdsf), kctgBds, &cno) || !pcfl->FAdoptChild(kctgBkgd, cnoBkgd, kctgBds, cno, 0))
+        return false;
+    // GLCR (chid 0): the current palette, unchanged (bIndexBase 0)
+    PGL pglclr = GPT::PglclrGetPalette();
+    if (pglclr == pvNil || !_FAddGl(pcfl, pglclr, kctgColorTable, &cno) ||
+        !pcfl->FAdoptChild(kctgBkgd, cnoBkgd, kctgColorTable, cno, 0))
+        return false;
+    ReleasePpo(&pglclr);
     // GLLT: one directional light from upper front-left, one weaker from the right
     PGL pgl = GL::PglNew(SIZEOF(LITE));
     if (pgl == pvNil)
@@ -321,8 +336,7 @@ static bool _FBuildContent(const char *pszOut)
     PCFL pcfl = CFL::PcflCreate(&fni, fcflNil);
     if (pcfl == pvNil)
         return false;
-    bool fOk = _FBuildBkgd(pcfl, kcnoStBkgd, 0, "Second Take Column") &&
-               _FBuildBkgd(pcfl, kcnoStBkgd + 1, 1, "Second Take Column (z signed)") && _FBuildTmpl(pcfl, kcnoStTmpl) &&
+    bool fOk = _FBuildBkgd(pcfl, kcnoStBkgd, 1, "Second Take Column") && _FBuildTmpl(pcfl, kcnoStTmpl) &&
                pcfl->FSave(KLCONST4('C', 'H', 'M', 'P'));
     ReleasePpo(&pcfl);
     return fOk;

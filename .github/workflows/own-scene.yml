@@ -6,7 +6,7 @@ on:
     inputs:
       movies:
         description: "'|'-separated name=bkgdcno:x0:z0:dx:dz:nfrm"
-        default: "front0=53540001:6:2:-0.5:0:24|behind0=53540001:6:-2:-0.5:0:24|front1=53540002:6:2:-0.5:0:24|behind1=53540002:6:-2:-0.5:0:24"
+        default: "front=53540001:6:2:-0.5:0:24|behind=53540001:6:-2:-0.5:0:24"
       takes:
         description: "optional: movie|name=ops|name=ops (secondtake-take.sh on one created movie)"
         default: ""

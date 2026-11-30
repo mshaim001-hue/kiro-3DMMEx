@@ -474,7 +474,13 @@ bool APP::_FInit(uint32_t grfapp, uint32_t grfgob, int32_t ginDef)
         if (_fAutoPlay)
         {
             AssertDo(FSetProp(kpridAutoPlay, 1), "Cannot set autoplay property");
-            vpcex->EnqueueCid(cidPlay, _pstdio);
+#ifdef DEBUG
+            // Second Take: dump every rendered frame (cel%04d.dib in the cwd) while autoplaying.
+            if (getenv("SECONDTAKE_DUMP_FRAMES") != pvNil)
+                vpcex->EnqueueCid(cidWriteBmps, _pstdio);
+            else
+#endif // DEBUG
+                vpcex->EnqueueCid(cidPlay, _pstdio);
         }
     }
 

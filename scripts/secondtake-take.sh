@@ -2,7 +2,7 @@
 # Second Take: one unattended run = edit -> save new .3mm -> reopen -> render frames -> silent MP4.
 # Usage: secondtake-take.sh <exe> <source.3mm> <edit-ops|""> <outdir>
 set -euo pipefail
-EXE="$1"; SRC="$(realpath "$2")"; OPS="$3"; OUT="$(mkdir -p "$4" && realpath "$4")"
+EXE="$(realpath "$1")"; SRC="$(realpath "$2")"; OPS="$3"; OUT="$(mkdir -p "$4" && realpath "$4")"
 XVFB=(xvfb-run -a -s "-screen 0 1280x960x24")
 run() { set +e; timeout 300 "${XVFB[@]}" "$@" 2>&1 | grep -v "ALSA lib" ; local rc=${PIPESTATUS[0]}; set -e; return $rc; }
 sha_before=$(sha256sum "$SRC" | cut -d' ' -f1)

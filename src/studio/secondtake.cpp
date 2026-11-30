@@ -77,6 +77,22 @@ static PACTR _PactrIndex(PSCEN pscen, int32_t iactr)
     return pactr;
 }
 
+static void _Trace(const char *psz, PACTR pactr)
+{
+    int32_t iaev, nfrm;
+    RTEL rtel;
+    pactr->GetCurInspect(&iaev, &rtel, &nfrm);
+    PGG pgg = pactr->PggaevInspect();
+    fprintf(stderr, "secondtake[%s]: nfrmCur %d iaevCur %d/%d rtelCur %d %.4f %d\n", psz, (int)nfrm, (int)iaev,
+            (int)pgg->IvMac(), (int)rtel.irpt, BrScalarToFloat(rtel.dwrOffset), (int)rtel.dnfrm);
+    for (int32_t i = (iaev > 2 ? iaev - 2 : 0); i < pgg->IvMac() && i < iaev + 3; i++)
+    {
+        AEV *paev = (AEV *)pgg->QvFixedGet(i);
+        fprintf(stderr, "    aev %d aet %d nfrm %d rtel %d %.4f %d\n", (int)i, (int)paev->aet, (int)paev->nfrm,
+                (int)paev->rtel.irpt, BrScalarToFloat(paev->rtel.dwrOffset), (int)paev->rtel.dnfrm);
+    }
+}
+
 static bool _FGoto(PSCEN pscen, int32_t nfrm)
 {
     if (nfrm < pscen->NfrmFirst() || nfrm > pscen->NfrmLast())
@@ -114,13 +130,25 @@ static bool _FApplyOp(PMVIE pmvie, const std::string &op)
         BRS dx = BrFloatToScalar(atof(v[4].c_str())), dy = BrFloatToScalar(atof(v[5].c_str())),
             dz = BrFloatToScalar(atof(v[6].c_str()));
         PACTR pactr = _PactrIndex(pscen, iactr);
-        if (pactr == pvNil || f2 <= f1)
+        if (pactr == pvNil || (f2 >= 0 && f2 <= f1))
             return false;
         bool fMoved;
-        if (!_FGoto(pscen, f1) || !pactr->FMoveRoute(dx, dy, dz, &fMoved, fmafNil))
+        pscen->SelectActr(pactr);
+        if (!_FGoto(pscen, f1))
             return false;
-        if (!_FGoto(pscen, f2) || !pactr->FMoveRoute(-dx, -dy, -dz, &fMoved, fmafNil))
+        _Trace("goto f1", pactr);
+        if (!pactr->FMoveRoute(dx, dy, dz, &fMoved, fmafNil))
             return false;
+        _Trace("moved f1", pactr);
+        if (f2 >= 0)
+        {
+            if (!_FGoto(pscen, f2))
+                return false;
+            _Trace("goto f2", pactr);
+            if (!pactr->FMoveRoute(-dx, -dy, -dz, &fMoved, fmafNil))
+                return false;
+            _Trace("moved f2", pactr);
+        }
         fprintf(stderr, "secondtake: move actor %d [%d,%d) by %s %s %s\n", (int)iactr, (int)f1, (int)f2, v[4].c_str(),
                 v[5].c_str(), v[6].c_str());
         return true;

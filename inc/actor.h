@@ -571,6 +571,12 @@ class ACTR : public ACTR_PAR
     {
         return _pglrpt;
     }
+    void GetCurInspect(int32_t *piaevCur, RTEL *prtelCur, int32_t *pnfrmCur)
+    {
+        *piaevCur = _iaevCur;
+        *prtelCur = _rtelCur;
+        *pnfrmCur = _nfrmCur;
+    }
     int32_t Arid(void)
     {
         AssertBaseThis(0);

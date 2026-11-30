@@ -562,6 +562,15 @@ class ACTR : public ACTR_PAR
     }
 
     // Actor Information
+    // Second Take: read-only access for event/route inspection
+    PGG PggaevInspect(void)
+    {
+        return _pggaev;
+    }
+    PGL PglrptInspect(void)
+    {
+        return _pglrpt;
+    }
     int32_t Arid(void)
     {
         AssertBaseThis(0);

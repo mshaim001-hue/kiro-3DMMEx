@@ -21,6 +21,7 @@
 
 #ifdef KAUAI_WIN32
 #include "mminstal.h"
+#include "secondtake.h"
 #endif // KAUAI_WIN32
 
 #ifdef KAUAI_SDL
@@ -474,6 +475,15 @@ bool APP::_FInit(uint32_t grfapp, uint32_t grfgob, int32_t ginDef)
         if (_fAutoPlay)
         {
             AssertDo(FSetProp(kpridAutoPlay, 1), "Cannot set autoplay property");
+            // Second Take: headless inspect/edit/save instead of playing.
+            int32_t lwExitSt;
+            if (SecondTakeRun(_pstdio, &lwExitSt))
+            {
+                SetExitCode(lwExitSt);
+                Quit(fTrue);
+                EnsureInteractive();
+                return fTrue;
+            }
 #ifdef DEBUG
             // Second Take: dump every rendered frame (cel%04d.dib in the cwd) while autoplaying.
             if (getenv("SECONDTAKE_DUMP_FRAMES") != pvNil)

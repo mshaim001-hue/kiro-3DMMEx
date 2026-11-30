@@ -1,0 +1,69 @@
+name: take
+on:
+  workflow_dispatch:
+    inputs:
+      inspect:
+        description: "Dump events of all sample/project movies"
+        default: "true"
+      movie:
+        default: samples/bongo.3mm
+      ops_a:
+        default: ""
+      ops_b:
+        default: ""
+jobs:
+  take:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | sudo debconf-set-selections
+          sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
+            libfontconfig-dev zenity xvfb ffmpeg ttf-mscorefonts-installer
+          fc-cache -f
+      - name: Build sdl-debug
+        run: |
+          cmake --preset sdl-debug
+          cmake --build build/sdl-debug --target install
+      - name: Inspect movies
+        if: inputs.inspect == 'true'
+        run: |
+          mkdir -p out/inspect
+          for m in samples/*.3mm projects/*.3mm; do
+            n=$(echo "$m" | tr / _)
+            SECONDTAKE_DUMP_EVENTS="$PWD/out/inspect/$n.txt" timeout 120 xvfb-run -a \
+              dist/sdl-debug/3dmovie -A "$PWD/$m" 2>&1 | grep -E "secondtake|erc=" || true
+            head -3 "out/inspect/$n.txt" 2>/dev/null | sed "s#^#$n: #"; grep "^actor" "out/inspect/$n.txt" 2>/dev/null | sed "s#^#$n: #"
+          done
+      - name: Original take
+        if: inputs.ops_a != '' || inputs.ops_b != ''
+        run: scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "" out/orig
+      - name: Take A
+        if: inputs.ops_a != ''
+        run: scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "${{ inputs.ops_a }}" out/a
+      - name: Take B
+        if: inputs.ops_b != ''
+        run: scripts/secondtake-take.sh dist/sdl-debug/3dmovie "${{ inputs.movie }}" "${{ inputs.ops_b }}" out/b
+      - name: Compare events
+        if: inputs.ops_a != ''
+        run: |
+          cd out
+          diff orig/events.txt a/events.txt && echo "NO EVENT DIFF" || true
+          [ -d b ] && { diff a/events.txt b/events.txt || true; } || true
+          for d in orig a b; do [ -d $d ] && md5sum $d/frames/cel*.dib | cut -d' ' -f1 > $d/frames.md5 || true; done
+          [ -d b ] && echo "A vs B differing frames: $(paste a/frames.md5 b/frames.md5 | awk '$1!=$2' | wc -l)" || true
+          echo "orig vs A differing frames: $(paste orig/frames.md5 a/frames.md5 | awk '$1!=$2' | wc -l)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: take-results
+          retention-days: 3
+          path: |
+            out/inspect/*.txt
+            out/*/events.txt
+            out/*/take.mp4
+            out/*/take.3mm

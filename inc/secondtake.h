@@ -10,4 +10,6 @@ class STDIO;
 //        wait:S:A:F:N               actor A stands still from frame F for N frames
 //   SECONDTAKE_OUT=<file.3mm>       save the edited movie here (never over the source)
 bool SecondTakeRun(STDIO *pstdio, int32_t *plwExit);
+// Own content build / new movie / background dump (src/studio/secondtake_content.cpp)
+bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit);
 #endif

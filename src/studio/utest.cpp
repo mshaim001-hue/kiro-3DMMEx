@@ -477,7 +477,7 @@ bool APP::_FInit(uint32_t grfapp, uint32_t grfgob, int32_t ginDef)
             AssertDo(FSetProp(kpridAutoPlay, 1), "Cannot set autoplay property");
             // Second Take: headless inspect/edit/save instead of playing.
             int32_t lwExitSt;
-            if (SecondTakeRun(_pstdio, &lwExitSt))
+            if (SecondTakeContent(_pstdio, &lwExitSt) || SecondTakeRun(_pstdio, &lwExitSt))
             {
                 SetExitCode(lwExitSt);
                 Quit(fTrue);
@@ -1607,6 +1607,7 @@ bool APP::_FReadTitlesFromReg(PGST *ppgst)
         {3, PszLit("N3DMM EXPANSION/N3DMMExp")},        // Nickelodeon 3D Movie Maker expansion pack (unofficial)
         {4, PszLit("Doraemon Character Kit/DORAEMON")}, // Doraemon Character Kit
         {5, PszLit("Expansions/EXPANSIONS")},           // 3DMM Expansion Pack (unofficial)
+        {6, PszLit("Second Take/SECONDTK")},            // Second Take own content (src/studio/secondtake_content.cpp)
     };
 
     if ((pgst = GST::PgstNew(SIZEOF(int32_t))) == pvNil)

@@ -1,0 +1,85 @@
+name: own-scene
+# Builds our own procedural content (src/studio/secondtake_content.cpp), creates movies from it and renders them.
+# Renders of own content are uploaded publicly. The jog calibration step prints numbers only.
+on:
+  workflow_dispatch:
+    inputs:
+      movies:
+        description: "'|'-separated name=bkgdcno:x0:z0:dx:dz:nfrm"
+        default: "front0=53540001:6:2:-0.5:0:24|behind0=53540001:6:-2:-0.5:0:24|front1=53540002:6:2:-0.5:0:24|behind1=53540002:6:-2:-0.5:0:24"
+      takes:
+        description: "optional: movie|name=ops|name=ops (secondtake-take.sh on one created movie)"
+        default: ""
+      keep_frames:
+        default: "0,4,8,10,12,14,16,20,23"
+jobs:
+  own:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          echo "ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true" | sudo debconf-set-selections
+          sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
+            libfontconfig-dev zenity xvfb ffmpeg ttf-mscorefonts-installer
+          fc-cache -f
+      - name: Build sdl-debug
+        run: |
+          cmake --preset sdl-debug
+          cmake --build build/sdl-debug --target install
+      - name: Build own content
+        run: |
+          EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/Second Take"
+          mkdir -p "$CDIR" out
+          SECONDTAKE_BUILD="$CDIR/secondtake.3cn" timeout 120 xvfb-run -a "$EXE" -A 2>&1 | grep -E "secondtake|erc=|Assert" ; echo "exit=${PIPESTATUS[0]}"
+          ls -l "$CDIR"; cp "$CDIR/secondtake.3cn" out/
+      - name: Calibrate depth on control scene (numbers only)
+        run: |
+          SECONDTAKE_DUMP_BKGD="$RUNNER_TEMP/jog.zdump" timeout 120 xvfb-run -a dist/sdl-debug/3dmovie -A "$PWD/projects/jog.3mm" 2>&1 | grep -E "secondtake|erc=" || true
+          python3 scripts/zcalib.py "$RUNNER_TEMP/jog.zdump" | tee out/zcalib.txt
+      - name: Create movies
+        run: |
+          IFS='|' read -ra MV <<< "${{ inputs.movies }}"
+          for m in "${MV[@]}"; do n=${m%%=*}
+            SECONDTAKE_NEW="${m#*=}" SECONDTAKE_OUT="$PWD/out/$n.3mm" timeout 120 xvfb-run -a dist/sdl-debug/3dmovie -A 2>&1 \
+              | grep -E "secondtake|erc=|Assert"; echo "$n exit=${PIPESTATUS[0]}"; ls -l out/$n.3mm || true
+          done
+      - name: Reopen and render
+        run: |
+          IFS='|' read -ra MV <<< "${{ inputs.movies }}"
+          for m in "${MV[@]}"; do n=${m%%=*}; [ -f out/$n.3mm ] || continue
+            SECONDTAKE_TRACK=0:0 scripts/secondtake-take.sh dist/sdl-debug/3dmovie out/$n.3mm "" out/r-$n || echo "$n render failed"
+          done
+      - name: Takes on own movie
+        if: inputs.takes != ''
+        run: |
+          IFS='|' read -ra T <<< "${{ inputs.takes }}"; mv="out/${T[0]}.3mm"
+          SECONDTAKE_TRACK=0:0 scripts/secondtake-take.sh dist/sdl-debug/3dmovie "$mv" "" out/t-orig
+          for t in "${T[@]:1}"; do SECONDTAKE_TRACK=0:0 scripts/secondtake-take.sh dist/sdl-debug/3dmovie "$mv" "${t#*=}" "out/t-${t%%=*}"; done
+          for d in out/t-*/; do grep -E "^scene|^actor" $d/events.txt | sed "s#^#$d: #"; done
+      - name: Keep frames as PNG
+        if: always()
+        run: |
+          mkdir -p out/png
+          IFS=',' read -ra KF <<< "${{ inputs.keep_frames }}"
+          for d in out/r-* out/t-*; do [ -d $d/frames ] || continue; b=$(basename $d)
+            for k in "${KF[@]}"; do f=$(printf "%s/frames/cel%04d.dib" $d $k); [ -f $f ] && ffmpeg -loglevel error -y -i $f out/png/$b-$k.png; done
+          done; ls out/png | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: own-scene
+          retention-days: 14
+          path: |
+            out/secondtake.3cn
+            out/*.3mm
+            out/zcalib.txt
+            out/png/*.png
+            out/r-*/take.mp4
+            out/r-*/events.txt
+            out/t-*/take.mp4
+            out/t-*/take.3mm
+            out/t-*/events.txt

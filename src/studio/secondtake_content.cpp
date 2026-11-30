@@ -1,0 +1,456 @@
+/* Second Take: build our own 3DMM content (background + prop template) with the engine's
+   own writers, and create a new movie from it. Headless, autoplay (-A) mode only.
+   All geometry and pixels here are generated procedurally; no third-party assets are used.
+
+   SECONDTAKE_BUILD=<file.3cn>       write background + template content file, then quit
+   SECONDTAKE_NEW=<spec>             create a movie (see _FNewMovie) and save it to SECONDTAKE_OUT
+   SECONDTAKE_DUMP_BKGD=<file>       dump CAM + raw ZBMP of the current camera of scene 0 */
+#include "studio.h"
+#include "secondtake.h"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+ASSERTNAME
+
+// Content IDs. sid 6 is registered as "Second Take/SECONDTK" in utest.cpp.
+const int32_t kcnoStBkgd = 0x53540001;
+const int32_t kcnoStTmpl = 0x53540101;
+
+// Scene geometry (world units; floor is y = 0, camera looks down -z).
+struct STSCENE
+{
+    double xCam = 0.0, yCam = 2.0, zCam = 16.0;
+    double fovDeg = 50.0, hither = 1.0, yon = 100.0;
+    // column: axis-aligned box
+    double x0 = -0.7, x1 = 0.7, y0 = 0.0, y1 = 7.0, z0 = -0.7, z1 = 0.7;
+    int32_t dxp = 544, dyp = 306;
+};
+
+// BRender perspective depth -> 16-bit z-buffer value (see 3DMM-BRender FW/matrix4.c,
+// FW/fw.h PERSP_DIV_Z; smaller = nearer, 0xFFFF = cleared/far). Offset convention is checked
+// against a real background by SECONDTAKE_DUMP_BKGD.
+static uint16_t _ZFromDepth(const STSCENE &s, double d, int32_t lwMode)
+{
+    double y = s.yon, h = s.hither;
+    double v = (y + h) / (y - h) - 2.0 * y * h / ((y - h) * d); // -1 at hither, +1 at yon
+    double z = (lwMode == 1) ? v * 32767.0 : 32768.0 + v * 32767.0;
+    if (z < 0)
+        z = 0;
+    if (z > 65534)
+        z = 65534;
+    return (uint16_t)z;
+}
+
+// Ray from camera through pixel centre; returns view depth of the column hit or -1.
+static double _DepthColumn(const STSCENE &s, int32_t xp, int32_t yp)
+{
+    double aspect = (double)s.dxp / s.dyp;
+    double scale = 1.0 / tan(s.fovDeg * M_PI / 360.0);
+    double xn = (xp + 0.5 - s.dxp / 2.0) / (s.dxp / 2.0);
+    double yn = (s.dyp / 2.0 - (yp + 0.5)) / (s.dyp / 2.0);
+    // direction in world (camera unrotated): (dx, dy, -1)
+    double dx = xn * aspect / scale, dy = yn / scale, dz = -1.0;
+    double tmin = 0, tmax = 1e9;
+    double o[3] = {s.xCam, s.yCam, s.zCam}, d[3] = {dx, dy, dz};
+    double lo[3] = {s.x0, s.y0, s.z0}, hi[3] = {s.x1, s.y1, s.z1};
+    for (int i = 0; i < 3; i++)
+    {
+        double t1 = (lo[i] - o[i]) / d[i], t2 = (hi[i] - o[i]) / d[i];
+        if (t1 > t2)
+        {
+            double t = t1;
+            t1 = t2;
+            t2 = t;
+        }
+        if (t1 > tmin)
+            tmin = t1;
+        if (t2 < tmax)
+            tmax = t2;
+        if (tmin > tmax)
+            return -1;
+    }
+    return tmin; // with dz = -1, ray parameter t equals view depth
+}
+
+static int32_t _IclrNearest(int32_t r, int32_t g, int32_t b)
+{
+    PGL pglclr = GPT::PglclrGetPalette();
+    int32_t iBest = 0, dBest = 1 << 30;
+    for (int32_t i = 0; pglclr != pvNil && i < pglclr->IvMac(); i++)
+    {
+        CLR clr;
+        pglclr->Get(i, &clr);
+        int32_t dd = (clr.bRed - r) * (clr.bRed - r) + (clr.bGreen - g) * (clr.bGreen - g) +
+                     (clr.bBlue - b) * (clr.bBlue - b);
+        if (dd < dBest)
+        {
+            dBest = dd;
+            iBest = i;
+        }
+    }
+    ReleasePpo(&pglclr);
+    return iBest;
+}
+
+static bool _FAddGl(PCFL pcfl, PGL pgl, CTG ctg, CNO *pcno)
+{
+    BLCK blck;
+    return pcfl->FAdd(pgl->CbOnFile(), ctg, pcno, &blck) && pgl->FWrite(&blck);
+}
+
+static bool _FAddGg(PCFL pcfl, PGG pgg, CTG ctg, CNO *pcno)
+{
+    BLCK blck;
+    return pcfl->FAdd(pgg->CbOnFile(), ctg, pcno, &blck) && pgg->FWrite(&blck);
+}
+
+static void _SetIdentity(BMAT34 *pbmat)
+{
+    BrMatrix34Identity(pbmat);
+}
+
+static bool _FBuildBkgd(PCFL pcfl, int32_t cnoBkgd, int32_t lwZMode, const char *pszName)
+{
+    STSCENE s;
+    CNO cno, cnoCam;
+    STN stn;
+    // BKGD
+    BKGDF bkgdf;
+    ClearPb(&bkgdf, SIZEOF(bkgdf));
+    bkgdf.bo = kboCur;
+    bkgdf.osk = koskCur;
+    if (!pcfl->FPutPv(&bkgdf, SIZEOF(bkgdf), kctgBkgd, cnoBkgd))
+        return false;
+    stn.SetSz(pszName);
+    pcfl->FSetName(kctgBkgd, cnoBkgd, &stn);
+    // GLLT: one directional light from upper front-left, one weaker from the right
+    PGL pgl = GL::PglNew(SIZEOF(LITE));
+    if (pgl == pvNil)
+        return false;
+    LITE lite;
+    ClearPb(&lite, SIZEOF(lite));
+    BrMatrix34RotateX(&lite.bmat34, BR_ANGLE_DEG(-35));
+    BrMatrix34PostRotateY(&lite.bmat34, BR_ANGLE_DEG(-30));
+    lite.rIntensity = BR_SCALAR(1.0);
+    lite.lt = BR_LIGHT_DIRECT;
+    pgl->FAdd(&lite);
+    BrMatrix34RotateY(&lite.bmat34, BR_ANGLE_DEG(60));
+    lite.rIntensity = BR_SCALAR(0.5);
+    pgl->FAdd(&lite);
+    if (!_FAddGl(pcfl, pgl, kctgGllt, &cno) || !pcfl->FAdoptChild(kctgBkgd, cnoBkgd, kctgGllt, cno, 0))
+        return false;
+    ReleasePpo(&pgl);
+    // CAM (chid 0) + one actor placement point
+    struct
+    {
+        CAM cam;
+        APOS apos;
+    } camf;
+    ClearPb(&camf, SIZEOF(camf));
+    camf.cam.bo = kboCur;
+    camf.cam.osk = koskCur;
+    camf.cam.zrHither = BrFloatToScalar(s.hither);
+    camf.cam.zrYon = BrFloatToScalar(s.yon);
+    camf.cam.aFov = BR_ANGLE_DEG(s.fovDeg);
+    camf.cam.apos.xrPlace = BR_SCALAR(5.0);
+    camf.cam.apos.yrPlace = BR_SCALAR(0.0);
+    camf.cam.apos.zrPlace = BR_SCALAR(2.0);
+    camf.apos = camf.cam.apos;
+    _SetIdentity(&camf.cam.bmat34Cam);
+    camf.cam.bmat34Cam.m[3][0] = BrFloatToScalar(s.xCam);
+    camf.cam.bmat34Cam.m[3][1] = BrFloatToScalar(s.yCam);
+    camf.cam.bmat34Cam.m[3][2] = BrFloatToScalar(s.zCam);
+    if (!pcfl->FAddPv(&camf, SIZEOF(camf), kctgCam, &cnoCam) ||
+        !pcfl->FAdoptChild(kctgBkgd, cnoBkgd, kctgCam, cnoCam, 0))
+        return false;
+    // MBMP: one flat colour, column in a second flat colour
+    uint8_t bWall = (uint8_t)_IclrNearest(150, 180, 210);
+    uint8_t bColumn = (uint8_t)_IclrNearest(110, 70, 40);
+    int32_t cbRow = s.dxp;
+    uint8_t *prgb = pvNil;
+    if (!FAllocPv((void **)&prgb, cbRow * s.dyp, fmemClear, mprNormal))
+        return false;
+    PZBMP pzbmp = ZBMP::PzbmpNew(s.dxp, s.dyp);
+    if (pzbmp == pvNil)
+        return false;
+    int32_t cColumn = 0;
+    for (int32_t yp = 0; yp < s.dyp; yp++)
+        for (int32_t xp = 0; xp < s.dxp; xp++)
+        {
+            double d = _DepthColumn(s, xp, yp);
+            uint16_t *pz = (uint16_t *)pzbmp->Prgb() + yp * s.dxp + xp;
+            if (d > 0)
+            {
+                prgb[yp * cbRow + xp] = bColumn;
+                *pz = _ZFromDepth(s, d, lwZMode);
+                cColumn++;
+            }
+            else
+            {
+                prgb[yp * cbRow + xp] = bWall;
+                *pz = 0xFFFF;
+            }
+        }
+    RC rc(0, 0, s.dxp, s.dyp);
+    PMBMP pmbmp = MBMP::PmbmpNew(prgb, cbRow, s.dyp, &rc, 0, 0, 0, fmbmpNil, 0);
+    FreePpv((void **)&prgb);
+    if (pmbmp == pvNil)
+        return false;
+    BLCK blck;
+    if (!pcfl->FAdd(pmbmp->CbOnFile(), kctgMbmp, &cno, &blck) || !pmbmp->FWrite(&blck) ||
+        !pcfl->FAdoptChild(kctgCam, cnoCam, kctgMbmp, cno, 0))
+        return false;
+    ReleasePpo(&pmbmp);
+    if (!pzbmp->FWrite(pcfl, kctgZbmp, &cno) || !pcfl->FAdoptChild(kctgCam, cnoCam, kctgZbmp, cno, 0))
+        return false;
+    ReleasePpo(&pzbmp);
+    fprintf(stderr, "secondtake: bkgd 0x%x '%s' zmode %d wall=%d column=%d columnpx=%d\n", (unsigned)cnoBkgd,
+            pszName, (int)lwZMode, bWall, bColumn, (int)cColumn);
+    return true;
+}
+
+// Cube of side 2*r, centred on x/z, sitting on the floor.
+static PMODL _PmodlCube(double r)
+{
+    BRV rgbrv[8];
+    BRF rgbrf[12];
+    ClearPb(rgbrv, SIZEOF(rgbrv));
+    ClearPb(rgbrf, SIZEOF(rgbrf));
+    for (int i = 0; i < 8; i++)
+    {
+        rgbrv[i].p.v[0] = BrFloatToScalar((i & 1) ? r : -r);
+        rgbrv[i].p.v[1] = BrFloatToScalar((i & 2) ? 2 * r : 0);
+        rgbrv[i].p.v[2] = BrFloatToScalar((i & 4) ? r : -r);
+    }
+    static const uint16_t rgf[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
+                                        {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    for (int i = 0; i < 12; i++)
+    {
+        for (int j = 0; j < 3; j++)
+            rgbrf[i].vertices[j] = rgf[i][j];
+        rgbrf[i].smoothing = 0; // flat faces
+    }
+    return MODL::PmodlNew(8, rgbrv, 12, rgbrf);
+}
+
+static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
+{
+    CNO cno, cnoCmtl, cnoActn;
+    STN stn;
+    TMPLF tmplf;
+    ClearPb(&tmplf, SIZEOF(tmplf));
+    tmplf.bo = kboCur;
+    tmplf.osk = koskCur;
+    if (!pcfl->FPutPv(&tmplf, SIZEOF(tmplf), kctgTmpl, cnoTmpl))
+        return false;
+    stn.SetSz(PszLit("Second Take Cube"));
+    pcfl->FSetName(kctgTmpl, cnoTmpl, &stn);
+    // GLPI: one body part, no parent. GLBS: body part 0 in set 0.
+    int16_t swNil = ivNil, swZero = 0;
+    PGL pgl = GL::PglNew(SIZEOF(int16_t));
+    pgl->FAdd(&swNil);
+    if (!_FAddGl(pcfl, pgl, kctgGlpi, &cno) || !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgGlpi, cno, 0))
+        return false;
+    ReleasePpo(&pgl);
+    pgl = GL::PglNew(SIZEOF(int16_t));
+    pgl->FAdd(&swZero);
+    if (!_FAddGl(pcfl, pgl, kctgGlbs, &cno) || !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgGlbs, cno, 0))
+        return false;
+    ReleasePpo(&pgl);
+    // GGCM: set 0 has one custom material, cmid 0
+    PGG pgg = GG::PggNew(SIZEOF(int32_t));
+    int32_t ccmid = 1, cmid = 0;
+    pgg->FAdd(SIZEOF(int32_t), pvNil, &cmid, &ccmid);
+    if (!_FAddGg(pcfl, pgg, kctgGgcm, &cno) || !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgGgcm, cno, 0))
+        return false;
+    ReleasePpo(&pgg);
+    // CMTL chid 0 (set 0) -> MTRL chid 0 (body part 0), orange-red ramp
+    CMTLF cmtlf = {kboCur, koskCur, 0};
+    if (!pcfl->FAddPv(&cmtlf, SIZEOF(cmtlf), kctgCmtl, &cnoCmtl) ||
+        !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgCmtl, cnoCmtl, 0))
+        return false;
+    stn.SetSz(PszLit("Cube"));
+    pcfl->FSetName(kctgCmtl, cnoCmtl, &stn);
+    PMTRL pmtrl = MTRL::PmtrlNew();
+    if (pmtrl == pvNil || !pmtrl->FWrite(pcfl, kctgMtrl, &cno) ||
+        !pcfl->FAdoptChild(kctgCmtl, cnoCmtl, kctgMtrl, cno, 0))
+        return false;
+    ReleasePpo(&pmtrl);
+    // BMDL chid 0
+    PMODL pmodl = _PmodlCube(0.6);
+    if (pmodl == pvNil)
+        return false;
+    cno = cnoTmpl; // any free cno for kctgBmdl
+    if (!pmodl->FWrite(pcfl, kctgBmdl, cno) || !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgBmdl, cno, 0))
+        return false;
+    ReleasePpo(&pmodl);
+    // ACTN chid 0: one cel, step 0.5 per frame (route speed 3 units/s at 6 fps)
+    ACTNF actnf = {kboCur, koskCur, 0};
+    if (!pcfl->FAddPv(&actnf, SIZEOF(actnf), kctgActn, &cnoActn) ||
+        !pcfl->FAdoptChild(kctgTmpl, cnoTmpl, kctgActn, cnoActn, 0))
+        return false;
+    stn.SetSz(PszLit("Glide"));
+    pcfl->FSetName(kctgActn, cnoActn, &stn);
+    pgg = GG::PggNew(SIZEOF(CEL));
+    CEL cel = {(CHID)ivNil, BR_SCALAR(0.5)};
+    CPS cps = {0, 0};
+    pgg->FAdd(SIZEOF(CPS), pvNil, &cps, &cel);
+    if (!_FAddGg(pcfl, pgg, kctgGgcl, &cno) || !pcfl->FAdoptChild(kctgActn, cnoActn, kctgGgcl, cno, 0))
+        return false;
+    ReleasePpo(&pgg);
+    pgl = GL::PglNew(SIZEOF(BMAT34));
+    BMAT34 bmat;
+    _SetIdentity(&bmat);
+    pgl->FAdd(&bmat);
+    if (!_FAddGl(pcfl, pgl, kctgGlxf, &cno) || !pcfl->FAdoptChild(kctgActn, cnoActn, kctgGlxf, cno, 0))
+        return false;
+    ReleasePpo(&pgl);
+    fprintf(stderr, "secondtake: tmpl 0x%x built\n", (unsigned)cnoTmpl);
+    return true;
+}
+
+static bool _FBuildContent(const char *pszOut)
+{
+    STN stn;
+    FNI fni;
+    stn.SetSz(pszOut);
+    if (!fni.FBuildFromPath(&stn))
+        return false;
+    PCFL pcfl = CFL::PcflCreate(&fni, fcflNil);
+    if (pcfl == pvNil)
+        return false;
+    bool fOk = _FBuildBkgd(pcfl, kcnoStBkgd, 0, "Second Take Column") &&
+               _FBuildBkgd(pcfl, kcnoStBkgd + 1, 1, "Second Take Column (z signed)") && _FBuildTmpl(pcfl, kcnoStTmpl) &&
+               pcfl->FSave(KLCONST4('C', 'H', 'M', 'P'));
+    ReleasePpo(&pcfl);
+    return fOk;
+}
+
+static bool _FDumpBkgd(PMVIE pmvie, const char *pszOut)
+{
+    if (!pmvie->FSwitchScen(0) || pmvie->Pscen()->Pbkgd() == pvNil)
+        return false;
+    PBKGD pbkgd = pmvie->Pscen()->Pbkgd();
+    PCFL pcfl = pbkgd->Pcrf()->Pcfl();
+    KID kidCam, kidZ;
+    BLCK blck;
+    if (!pcfl->FGetKidChidCtg(pbkgd->Ctg(), pbkgd->Cno(), pbkgd->Icam(), kctgCam, &kidCam) ||
+        !pcfl->FFind(kidCam.cki.ctg, kidCam.cki.cno, &blck) || !blck.FUnpackData())
+        return false;
+    CAM cam;
+    blck.FReadRgb(&cam, SIZEOF(CAM), 0);
+    if (!pcfl->FGetKidChidCtg(kidCam.cki.ctg, kidCam.cki.cno, 0, kctgZbmp, &kidZ) ||
+        !pcfl->FFind(kidZ.cki.ctg, kidZ.cki.cno, &blck) || !blck.FUnpackData())
+        return false;
+    FILE *pf = fopen(pszOut, "wb");
+    if (pf == nullptr)
+        return false;
+    fprintf(pf, "hither %.6f yon %.6f fov %d\nmat", BrScalarToFloat(cam.zrHither), BrScalarToFloat(cam.zrYon),
+            (int)cam.aFov);
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 3; j++)
+            fprintf(pf, " %.6f", BrScalarToFloat(cam.bmat34Cam.m[i][j]));
+    int32_t cb = blck.Cb();
+    fprintf(pf, "\nzbmp %d\n", (int)cb);
+    uint8_t *pb = pvNil;
+    if (FAllocPv((void **)&pb, cb, fmemClear, mprNormal) && blck.FReadRgb(pb, cb, 0))
+        fwrite(pb, 1, cb, pf);
+    FreePpv((void **)&pb);
+    fclose(pf);
+    return true;
+}
+
+// SECONDTAKE_NEW="bkgdcno:x0:z0:dx:dz:nfrm" (hex cno). The movie gets one scene with our background,
+// camera 0, and the cube recorded along a straight line from (x0, 0, z0): nfrm frames of (dx, dz).
+static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
+{
+    unsigned cnoBkgd = 0;
+    double x0, z0, dx, dz;
+    int nfrm;
+    if (sscanf(pszSpec, "%x:%lf:%lf:%lf:%lf:%d", &cnoBkgd, &x0, &z0, &dx, &dz, &nfrm) != 6)
+        return false;
+    PMVIE pmvie = MVIE::PmvieNew(vpapp->FSlowCPU(), pstdio->Pmvie()->Pmcc());
+    if (pmvie == pvNil)
+        return false;
+    TAG tag;
+    ClearPb(&tag, SIZEOF(tag));
+    tag.sid = 6;
+    tag.ctg = kctgBkgd;
+    tag.cno = cnoBkgd;
+    bool fOk = pmvie->FAddScen(&tag);
+    fprintf(stderr, "secondtake: FAddScen %d\n", (int)fOk);
+    TAG tagTmpl;
+    ClearPb(&tagTmpl, SIZEOF(tagTmpl));
+    tagTmpl.sid = 6;
+    tagTmpl.ctg = kctgTmpl;
+    tagTmpl.cno = kcnoStTmpl;
+    fOk = fOk && pmvie->FInsActr(&tagTmpl);
+    fprintf(stderr, "secondtake: FInsActr %d\n", (int)fOk);
+    PACTR pactr = fOk ? pmvie->Pscen()->PactrSelected() : pvNil;
+    if (pactr == pvNil)
+    {
+        ReleasePpo(&pmvie);
+        return false;
+    }
+    // Place at start point, then record nfrm steps.
+    BRS xr, yr, zr;
+    pactr->GetXyzWorld(&xr, &yr, &zr);
+    bool fMoved;
+    fOk = pactr->FMoveRoute(BrsSub(BrFloatToScalar(x0), xr), rZero, BrsSub(BrFloatToScalar(z0), zr), &fMoved,
+                            fmafEntireSubrte);
+    PACTR pactrRestore = pvNil;
+    fOk = fOk && pactr->FDup(&pactrRestore);
+    uint32_t ts = 1000;
+    fOk = fOk && pactr->FBeginRecord(ts, fTrue, pactrRestore);
+    for (int i = 0; fOk && i < nfrm; i++)
+    {
+        bool fLonger, fStep;
+        ts += kdtsSecond / kfps;
+        fOk = pactr->FRecordMove(BrFloatToScalar(dx), rZero, BrFloatToScalar(dz), fmafNil, ts, &fLonger, &fStep,
+                                 pactrRestore);
+    }
+    fOk = fOk && pactr->FEndRecord(fTrue, pactrRestore);
+    ReleasePpo(&pactrRestore);
+    fprintf(stderr, "secondtake: recorded %d frames ok=%d scene frames %d..%d\n", nfrm, (int)fOk,
+            (int)pmvie->Pscen()->NfrmFirst(), (int)pmvie->Pscen()->NfrmLast());
+    STN stn;
+    FNI fni;
+    stn.SetSz(pszOut);
+    fOk = fOk && fni.FBuildFromPath(&stn) && pmvie->FSaveToFni(&fni, fFalse);
+    fprintf(stderr, "secondtake: new movie saved %d\n", (int)fOk);
+    ReleasePpo(&pmvie);
+    return fOk;
+}
+
+bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit)
+{
+    const char *pszBuild = getenv("SECONDTAKE_BUILD");
+    const char *pszNew = getenv("SECONDTAKE_NEW");
+    const char *pszDumpBkgd = getenv("SECONDTAKE_DUMP_BKGD");
+    if (pszBuild == nullptr && pszNew == nullptr && pszDumpBkgd == nullptr)
+        return false;
+    *plwExit = 1;
+    if (pszBuild != nullptr && !_FBuildContent(pszBuild))
+    {
+        fprintf(stderr, "secondtake: build failed\n");
+        return true;
+    }
+    if (pszDumpBkgd != nullptr && (pstdio->Pmvie() == pvNil || !_FDumpBkgd(pstdio->Pmvie(), pszDumpBkgd)))
+    {
+        fprintf(stderr, "secondtake: dump bkgd failed\n");
+        return true;
+    }
+    if (pszNew != nullptr)
+    {
+        const char *pszOut = getenv("SECONDTAKE_OUT");
+        if (pszOut == nullptr || !_FNewMovie(pstdio, pszNew, pszOut))
+        {
+            fprintf(stderr, "secondtake: new movie failed\n");
+            return true;
+        }
+    }
+    *plwExit = 0;
+    return true;
+}

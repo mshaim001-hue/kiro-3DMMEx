@@ -229,13 +229,17 @@ static bool _FTrack(PMVIE pmvie, const char *pszSpec, const char *pszPath)
 
 bool SecondTakeRun(STDIO *pstdio, int32_t *plwExit)
 {
+    return SecondTakeRunMovie((pstdio == pvNil) ? pvNil : pstdio->Pmvie(), plwExit);
+}
+
+bool SecondTakeRunMovie(PMVIE pmvie, int32_t *plwExit)
+{
     const char *pszDump = getenv("SECONDTAKE_DUMP_EVENTS");
     const char *pszEdit = getenv("SECONDTAKE_EDIT");
     const char *pszOut = getenv("SECONDTAKE_OUT");
     if (pszDump == nullptr && pszEdit == nullptr)
         return false;
     *plwExit = 1;
-    PMVIE pmvie = (pstdio == pvNil) ? pvNil : pstdio->Pmvie();
     if (pmvie == pvNil)
     {
         fprintf(stderr, "secondtake: no movie loaded\n");

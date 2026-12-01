@@ -1,0 +1,66 @@
+/* Second Take headless mode: no shared/building/studio resources, no UI. See inc/secondtake.h. */
+#include "studio.h"
+#include "secondtake.h"
+#include <cstdio>
+#include <cstdlib>
+
+ASSERTNAME
+
+static bool _FRenderFrames(PMVIE pmvie)
+{
+#ifdef DEBUG
+    int32_t ifrm = 0;
+    for (int32_t iscen = 0; iscen < pmvie->Cscen(); iscen++)
+    {
+        if (!pmvie->FSwitchScen(iscen))
+            return false;
+        PSCEN pscen = pmvie->Pscen();
+        for (int32_t nfrm = pscen->NfrmFirst(); nfrm <= pscen->NfrmLast(); nfrm++)
+        {
+            if (!pscen->FGotoFrm(nfrm))
+                return false;
+            pmvie->Pbwld()->Render();
+            STN stn;
+            FNI fni;
+            if (!stn.FFormatSz(PszLit("cel%04d.dib"), ifrm++) || !fni.FBuildFromPath(&stn) ||
+                !pmvie->Pbwld()->FWriteBmp(&fni))
+                return false;
+        }
+    }
+    fprintf(stderr, "secondtake: headless rendered %d frames\n", (int)ifrm);
+    return true;
+#else
+    fprintf(stderr, "secondtake: frame dump needs a debug build\n");
+    return false;
+#endif
+}
+
+int32_t SecondTakeHeadless(FNI *pfniDoc)
+{
+    int32_t lwExit = 1;
+    PMCC pmcc = NewObj MCC(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
+    if (pmcc == pvNil)
+        return 1;
+    if (getenv("SECONDTAKE_BUILD") != pvNil || getenv("SECONDTAKE_NEW") != pvNil)
+    {
+        vpers->Clear();
+        SecondTakeContentMcc(pmcc, pvNil, &lwExit);
+        ReleasePpo(&pmcc);
+        return lwExit;
+    }
+    PMVIE pmvie = (pfniDoc->Ftg() == ftgNil) ? pvNil : MVIE::PmvieNew(vpapp->FSlowCPU(), pmcc, pfniDoc, cnoNil);
+    if (pmvie == pvNil)
+    {
+        fprintf(stderr, "secondtake: headless could not open the movie\n");
+        ReleasePpo(&pmcc);
+        return 1;
+    }
+    lwExit = 0;
+    if (getenv("SECONDTAKE_EDIT") != pvNil || getenv("SECONDTAKE_DUMP_EVENTS") != pvNil)
+        SecondTakeRunMovie(pmvie, &lwExit);
+    if (lwExit == 0 && getenv("SECONDTAKE_DUMP_FRAMES") != pvNil && !_FRenderFrames(pmvie))
+        lwExit = 1;
+    ReleasePpo(&pmvie);
+    ReleasePpo(&pmcc);
+    return lwExit;
+}

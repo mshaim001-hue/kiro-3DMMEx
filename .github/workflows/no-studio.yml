@@ -32,6 +32,9 @@ jobs:
           retention-days: 14
           path: |
             out/ns/table.md
+            out/ns/headless.md
+            out/ns/*/events.txt
+            out/ns/*/*.log
             out/ns/details.txt
             out/ns/*/gdb.log
             out/ns/*/edit.log

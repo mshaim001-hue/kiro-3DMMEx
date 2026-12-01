@@ -414,6 +414,16 @@ bool APP::_FInit(uint32_t grfapp, uint32_t grfgob, int32_t ginDef)
         goto LFail;
     }
 
+    // Second Take headless mode: edit and render with the engine only; the shared, building and studio
+    // resource files (*.chk except 3dmovie.chk) are never opened.
+    if (getenv("SECONDTAKE_HEADLESS") != pvNil)
+    {
+        FNI fniDoc;
+        GetPortfolioDoc(&fniDoc);
+        SetExitCode(SecondTakeHeadless(&fniDoc));
+        Quit(fTrue);
+        return fTrue;
+    }
     if (!_FInitCrm())
     {
         _FGenericError(PszLit("_FInitCrm"));

@@ -422,14 +422,14 @@ static bool _FDumpBkgd(PMVIE pmvie, const char *pszOut)
 
 // SECONDTAKE_NEW="bkgdcno:x0:z0:dx:dz:nfrm[:tail]" (hex cno). The movie gets one scene with our background,
 // camera 0, and the cube recorded along a straight line from (x0, 0, z0): nfrm frames of (dx, dz).
-static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
+static bool _FNewMovie(PMCC pmcc, const char *pszSpec, const char *pszOut)
 {
     unsigned cnoBkgd = 0;
     double x0, z0, dx, dz;
     int nfrm, ctail = 0;
     if (sscanf(pszSpec, "%x:%lf:%lf:%lf:%lf:%d:%d", &cnoBkgd, &x0, &z0, &dx, &dz, &nfrm, &ctail) < 6)
         return false;
-    PMVIE pmvie = MVIE::PmvieNew(vpapp->FSlowCPU(), pstdio->Pmvie()->Pmcc());
+    PMVIE pmvie = MVIE::PmvieNew(vpapp->FSlowCPU(), pmcc);
     if (pmvie == pvNil)
         return false;
     TAG tag;
@@ -508,6 +508,11 @@ static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
 
 bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit)
 {
+    return SecondTakeContentMcc(pstdio->Pmvie()->Pmcc(), pstdio->Pmvie(), plwExit);
+}
+
+bool SecondTakeContentMcc(PMCC pmcc, PMVIE pmvie, int32_t *plwExit)
+{
     const char *pszBuild = getenv("SECONDTAKE_BUILD");
     const char *pszNew = getenv("SECONDTAKE_NEW");
     const char *pszDumpBkgd = getenv("SECONDTAKE_DUMP_BKGD");
@@ -521,7 +526,7 @@ bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit)
         fprintf(stderr, "secondtake: build failed\n");
         return true;
     }
-    if (pszDumpBkgd != nullptr && (pstdio->Pmvie() == pvNil || !_FDumpBkgd(pstdio->Pmvie(), pszDumpBkgd)))
+    if (pszDumpBkgd != nullptr && (pmvie == pvNil || !_FDumpBkgd(pmvie, pszDumpBkgd)))
     {
         fprintf(stderr, "secondtake: dump bkgd failed\n");
         return true;
@@ -529,7 +534,7 @@ bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit)
     if (pszNew != nullptr)
     {
         const char *pszOut = getenv("SECONDTAKE_OUT");
-        if (pszOut == nullptr || !_FNewMovie(pstdio, pszNew, pszOut))
+        if (pszOut == nullptr || !_FNewMovie(pmcc, pszNew, pszOut))
         {
             fprintf(stderr, "secondtake: new movie failed\n");
             return true;

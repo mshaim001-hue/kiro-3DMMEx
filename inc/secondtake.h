@@ -12,4 +12,13 @@ class STDIO;
 bool SecondTakeRun(STDIO *pstdio, int32_t *plwExit);
 // Own content build / new movie / background dump (src/studio/secondtake_content.cpp)
 bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit);
+// Same, without the studio (headless mode).
+class MCC;
+class MVIE;
+bool SecondTakeContentMcc(MCC *pmcc, MVIE *pmvie, int32_t *plwExit);
+bool SecondTakeRunMovie(MVIE *pmvie, int32_t *plwExit);
+// Headless mode (SECONDTAKE_HEADLESS=1): runs before the shared/building/studio resources are loaded.
+// Build/new/edit/dump as above; SECONDTAKE_DUMP_FRAMES renders every frame with the engine (cel%04d.dib).
+class FNI;
+int32_t SecondTakeHeadless(FNI *pfniDoc);
 #endif

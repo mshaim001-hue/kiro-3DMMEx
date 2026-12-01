@@ -23,11 +23,14 @@ jobs:
           echo "up.sh total seconds: $(( $(date +%s) - t0 ))"
           docker image ls secondtake --format 'image size: {{.Size}}'
           docker inspect --format '{{.State.Health.Status}}' secondtake || true
-      - name: Restart = cold start of the container
+          echo "== engine files in the image:"; docker exec secondtake sh -c 'cd /opt/st/dist && find . -type f | sort'
+          docker exec secondtake cat /opt/st/needed.txt
+      - name: Fresh container = cold start (image already built)
         run: |
-          docker restart secondtake >/dev/null; t0=$(date +%s.%N)
+          docker rm -f secondtake >/dev/null; t0=$(date +%s.%N)
+          docker run -d --name secondtake --restart unless-stopped -p 8080:7860 secondtake >/dev/null
           until curl -fsS localhost:8080/healthz >/dev/null 2>&1; do sleep 0.5; done
-          echo "cold start (restart -> ready): $(python3 -c "import time;print(round(time.time()-$t0,1))") s"
+          echo "cold start (new container -> ready): $(python3 -c "import time;print(round(time.time()-$t0,1))") s"
       - name: Pause 2.25 s command
         run: scripts/demo-e2e.sh http://localhost:8080 out "Куб, уйди за столб и постой за ним 2,25 секунды"
       - uses: actions/upload-artifact@v4

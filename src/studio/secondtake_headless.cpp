@@ -38,14 +38,18 @@ static bool _FRenderFrames(PMVIE pmvie)
 int32_t SecondTakeHeadless(FNI *pfniDoc)
 {
     int32_t lwExit = 1;
+    // BRender is started lazily by the first BWLD (bren/bwld.cpp BWLD::_FInit); in the studio that happens when the
+    // movie is created. Here materials can be created before any movie, so start it explicitly.
+    PBWLD pbwldInit = BWLD::PbwldNew(kdxpWorkspace, kdypWorkspace, fFalse, fFalse);
     PMCC pmcc = NewObj MCC(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
-    if (pmcc == pvNil)
+    if (pmcc == pvNil || pbwldInit == pvNil)
         return 1;
     if (getenv("SECONDTAKE_BUILD") != pvNil || getenv("SECONDTAKE_NEW") != pvNil)
     {
         vpers->Clear();
         SecondTakeContentMcc(pmcc, pvNil, &lwExit);
         ReleasePpo(&pmcc);
+        ReleasePpo(&pbwldInit);
         return lwExit;
     }
     PMVIE pmvie = (pfniDoc->Ftg() == ftgNil) ? pvNil : MVIE::PmvieNew(vpapp->FSlowCPU(), pmcc, pfniDoc, cnoNil);
@@ -53,6 +57,7 @@ int32_t SecondTakeHeadless(FNI *pfniDoc)
     {
         fprintf(stderr, "secondtake: headless could not open the movie\n");
         ReleasePpo(&pmcc);
+        ReleasePpo(&pbwldInit);
         return 1;
     }
     lwExit = 0;
@@ -62,5 +67,6 @@ int32_t SecondTakeHeadless(FNI *pfniDoc)
         lwExit = 1;
     ReleasePpo(&pmvie);
     ReleasePpo(&pmcc);
+    ReleasePpo(&pbwldInit);
     return lwExit;
 }

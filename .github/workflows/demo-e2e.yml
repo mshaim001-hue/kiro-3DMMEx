@@ -37,16 +37,16 @@ jobs:
           cmake --build build/sdl-debug --target install
       - name: Own content and source movie
         run: |
-          EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/Second Take"; mkdir -p "$CDIR" out
-          SECONDTAKE_BUILD="$CDIR/secondtake.3cn" timeout 120 xvfb-run -a "$EXE" -A "$PWD/projects/jog.3mm" 2>&1 | grep -E "secondtake|Assert"
+          EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS"; mkdir -p "$CDIR" out
+          SECONDTAKE_BUILD="$CDIR/secondtake.3cn" timeout 120 xvfb-run -a "$EXE" -A /tmp/secondtake-boot-does-not-exist.3mm 2>&1 | grep -E "secondtake|Assert"
           SECONDTAKE_NEW="$(python3 -c 'import json;print(json.load(open("secondtake/scenes/own_column.json"))["movie_spec"])')" \
-            SECONDTAKE_OUT="$PWD/out/front.3mm" timeout 120 xvfb-run -a "$EXE" -A "$PWD/projects/jog.3mm" 2>&1 | grep -E "secondtake|Assert"
+            SECONDTAKE_OUT="$PWD/out/front.3mm" timeout 120 xvfb-run -a "$EXE" -A /tmp/secondtake-boot-does-not-exist.3mm 2>&1 | grep -E "secondtake|Assert"
           sha256sum out/front.3mm | tee out/front.sha256
       - name: Server and notes
         env:
           SECONDTAKE_LLM_MODEL: ${{ inputs.model }}
         run: |
-          export SECONDTAKE_EXE="$PWD/dist/sdl-debug/3dmovie" SECONDTAKE_SOURCE="$PWD/out/front.3mm" SECONDTAKE_WORK="$PWD/out/work" PORT=8080
+          export SECONDTAKE_EXE="$PWD/dist/sdl-debug/3dmovie" SECONDTAKE_SOURCE="$PWD/out/front.3mm" SECONDTAKE_CONTENT="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS/secondtake.3cn" SECONDTAKE_FONT_FALLBACK=1 SECONDTAKE_WORK="$PWD/out/work" PORT=8080
           (python3 -m secondtake.server > out/server.log 2>&1 &)
           for i in $(seq 1 120); do curl -sf localhost:8080/api/scene >/dev/null && break; sleep 2; done
           cat out/server.log

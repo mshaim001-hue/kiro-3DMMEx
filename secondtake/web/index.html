@@ -23,9 +23,9 @@
 <body>
 <h1>Second Take</h1>
 <div class="muted">Режиссёрская правка обычной фразой → 3D Movie Maker (порт 3DMMEx) пересъёмает дубль в своём движке.</div>
-<div class="muted" id="camera"></div>
-<form id="f"><input type="text" id="cmd" placeholder="Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды" autocomplete="off"><button>Пересъёмка</button></form>
-<div class="muted" id="status"></div>
+<div class="muted" id="camera"></div><div class="muted" id="timeout"></div>
+<form id="f"><input type="text" id="cmd" placeholder="Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды" autocomplete="off"><button id="go">Пересъёмка</button></form>
+<div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="result"></div>
 <div class="takes">
   <div><b>Исходный дубль</b><video id="v0" controls loop muted></video></div>
@@ -36,26 +36,40 @@
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let running = false;
+function busyPoll() {  // other visitors see that the engine is busy
+  fetch('/api/scene').then(r => r.json()).then(s => {
+    if (!running) { $('go').disabled = s.busy; $('status').textContent = s.busy ? `Движок занят чужим дублем: ${s.stage} · ${s.seconds} с` : ''; }
+  }).finally(() => setTimeout(busyPoll, 3000));
+}
 fetch('/api/scene').then(r => r.json()).then(s => {
+  $('timeout').textContent = `Один рендер за раз, тайм-аут ${s.timeout} с.`;
   $('camera').textContent = s.title + ' · ' + s.camera + ' · ' + s.fps + ' кадров/с';
   $('prov').textContent = 'Материалы: ' + s.provenance;
   $('v0').src = s.original.mp4;
   $('ex').innerHTML = s.examples.map(e => `<li class="ex">${esc(e)}</li>`).join('');
   document.querySelectorAll('li.ex').forEach(li => li.onclick = () => { $('cmd').value = li.textContent; });
+  busyPoll();
 });
 $('f').onsubmit = async ev => {
   ev.preventDefault();
   const command = $('cmd').value.trim(); if (!command) return;
   $('result').innerHTML = ''; $('dl').innerHTML = '';
   const r = await fetch('/api/take', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({command})});
-  const {id} = await r.json();
+  const body = await r.json();
+  if (r.status === 409) { $('status').textContent = `Движок занят: ${body.stage} · ${body.seconds} с. Повторите после завершения.`; return; }
+  if (!r.ok) { $('status').textContent = body.error; return; }
+  running = true; $('go').disabled = true;
   const t0 = Date.now();
-  for (;;) {
-    const j = await (await fetch('/api/job/' + id)).json();
-    $('status').textContent = `${j.status} · ${Math.round((Date.now() - t0) / 1000)} с`;
-    if (['готово', 'не применено', 'ошибка'].includes(j.status)) { show(j); break; }
-    await new Promise(res => setTimeout(res, 1000));
-  }
+  try {
+    for (;;) {
+      const j = await (await fetch('/api/job/' + body.id)).json();
+      const sec = Math.round((Date.now() - t0) / 1000);
+      $('status').textContent = j.stage ? `Идёт пересъёмка: ${j.stage} · ${sec} с` : `${j.status} · ${j.seconds_total} с`;
+      if (['готово', 'не применено', 'ошибка'].includes(j.status)) { show(j); break; }
+      await new Promise(res => setTimeout(res, 1000));
+    }
+  } finally { running = false; $('go').disabled = false; }
 };
 function show(j) {
   let h = '';
@@ -67,7 +81,8 @@ function show(j) {
      (j.error.examples.length ? `<br>Можно, например:<ul>${j.error.examples.map(e => '<li>' + esc(e) + '</li>').join('')}</ul>` : '') + '</div>';
   if (j.render) h += `<p class="muted">Рендер: ${j.render.frames} кадров за ${j.render.seconds} с · исходник не изменён: ${j.source_unchanged ? 'да' : 'НЕТ'}</p>`;
   $('result').innerHTML = h;
-  if (j.files) { $('v1').src = j.files.mp4 + '?t=' + Date.now(); $('dl').innerHTML = `<a href="${j.files['3mm']}">скачать .3mm</a>`;
+  if (j.files) { $('v1').src = j.files.mp4 + '?t=' + Date.now();
+                 $('dl').innerHTML = `<a href="${j.files.mp4}?download=1">скачать MP4</a> · <a href="${j.files.zip}">скачать проект (ZIP: .3mm + контент + README)</a>`;
                  $('v0').currentTime = 0; $('v1').play(); $('v0').play(); }
 }
 </script>

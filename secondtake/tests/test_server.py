@@ -1,0 +1,89 @@
+"""HTTP flow of the demo server with a stub engine script: busy guard (409), timeout kill, ZIP contents."""
+import importlib
+import json
+import os
+import threading
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+STUB = """#!/bin/sh
+# args: exe src ops outdir
+mkdir -p "$4"; echo "secondtake: saved $4/take.3mm"; [ -n "$STUB_SLEEP" ] && sleep "$STUB_SLEEP"
+echo "source sha256 unchanged: x"; cp "$2" "$4/take.3mm"; printf 'pos 1 6 0 2\\n' > "$4/events.txt"
+echo "frames=45 distinct=25"; echo mp4 > "$4/take.mp4"
+"""
+
+
+@pytest.fixture()
+def srv(tmp_path, monkeypatch):
+    (tmp_path / "scripts").mkdir()
+    stub = tmp_path / "scripts/secondtake-take.sh"
+    stub.write_text(STUB); stub.chmod(0o755)
+    src = tmp_path / "front.3mm"; src.write_bytes(b"MOVIE")
+    content = tmp_path / "secondtake.3cn"; content.write_bytes(b"CONTENT")
+    for k, v in {"SECONDTAKE_EXE": str(stub), "SECONDTAKE_SOURCE": str(src), "SECONDTAKE_CONTENT": str(content),
+                 "SECONDTAKE_WORK": str(tmp_path / "work"), "SECONDTAKE_TIMEOUT": "3"}.items():
+        monkeypatch.setenv(k, v)
+    import secondtake.server as server
+    server = importlib.reload(server)
+    server.ROOT = tmp_path
+    from secondtake import nlu
+    real_parse = nlu.parse
+    fake_llm = lambda prompt: {"supported": True, "actor": "куб", "behind": "колонна", "pause_s": 2.25}
+    monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real_parse("за колонной 2,25", cfg, llm=fake_llm))
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    yield server, f"http://127.0.0.1:{httpd.server_port}", src
+    httpd.shutdown()
+
+
+def post(base, cmd):
+    req = urllib.request.Request(base + "/api/take", data=json.dumps({"command": cmd}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def wait(base, jid, limit=20):
+    for _ in range(limit * 10):
+        j = json.loads(urllib.request.urlopen(f"{base}/api/job/{jid}").read())
+        if j["status"] != "в работе":
+            return j
+        time.sleep(0.1)
+    raise AssertionError("job did not finish")
+
+
+def test_busy_guard_and_zip(srv, monkeypatch):
+    server, base, src = srv
+    monkeypatch.setenv("STUB_SLEEP", "1")
+    code1, b1 = post(base, "куб за колонной и пауза 2,25")
+    code2, b2 = post(base, "ещё одна")
+    assert code1 == 202 and code2 == 409 and b2["busy"]
+    j = wait(base, b1["id"])
+    assert j["status"] == "готово" and j["source_unchanged"]
+    assert "2,25 с → 14 кадров (6 кадров/с) → фактически 2,33 с" in j["applied"][1]
+    zf = zipfile.ZipFile(server.WORK / "jobs" / b1["id"] / "second-take.zip")
+    assert sorted(zf.namelist()) == ["second-take/README.txt", "second-take/secondtake.3cn", "second-take/take.3mm"]
+    assert "EXPANSIONS" in zf.read("second-take/README.txt").decode()
+    code3, _ = post(base, "после завершения")  # lock released
+    assert code3 == 202
+
+
+def test_timeout_kills_engine(srv, monkeypatch):
+    server, base, src = srv
+    monkeypatch.setenv("STUB_SLEEP", "30")
+    t = time.time()
+    code, b = post(base, "долгий рендер")
+    j = wait(base, b["id"])
+    assert j["status"] == "ошибка" and "не уложился" in j["error"]["problems"][0]
+    assert time.time() - t < 15 and src.read_bytes() == b"MOVIE"
+    assert post(base, "снова")[0] == 202

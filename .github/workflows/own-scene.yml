@@ -32,20 +32,16 @@ jobs:
           cmake --build build/sdl-debug --target install
       - name: Build own content
         run: |
-          # BOOT: any movie, only to get past the intro video; the hook runs before playback and does not use it.
-          BOOT="$PWD/projects/jog.3mm"; EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/Second Take"
+          # BOOT: missing file -> blank movie (no Microsoft movie needed); the hook does not use it.
+          BOOT=/tmp/secondtake-boot-does-not-exist.3mm; EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS"
           mkdir -p "$CDIR" out
           SECONDTAKE_BUILD="$CDIR/secondtake.3cn" timeout 120 xvfb-run -a "$EXE" -A "$BOOT" 2>&1 | grep -E "secondtake|erc=|Assert" ; echo "exit=${PIPESTATUS[0]}"
           ls -l "$CDIR"; cp "$CDIR/secondtake.3cn" out/
-      - name: Calibrate depth on control scene (numbers only)
-        run: |
-          SECONDTAKE_DUMP_BKGD="$RUNNER_TEMP/jog.zdump" timeout 120 xvfb-run -a dist/sdl-debug/3dmovie -A "$PWD/projects/jog.3mm" 2>&1 | grep -E "secondtake|erc=" || true
-          python3 scripts/zcalib.py "$RUNNER_TEMP/jog.zdump" | tee out/zcalib.txt
       - name: Create movies
         run: |
           IFS='|' read -ra MV <<< "${{ inputs.movies }}"
           for m in "${MV[@]}"; do n=${m%%=*}
-            SECONDTAKE_NEW="${m#*=}" SECONDTAKE_OUT="$PWD/out/$n.3mm" timeout 120 xvfb-run -a dist/sdl-debug/3dmovie -A "$PWD/projects/jog.3mm" 2>&1 \
+            SECONDTAKE_NEW="${m#*=}" SECONDTAKE_OUT="$PWD/out/$n.3mm" timeout 120 xvfb-run -a dist/sdl-debug/3dmovie -A /tmp/secondtake-boot-does-not-exist.3mm 2>&1 \
               | grep -E "secondtake|erc=|Assert"; echo "$n exit=${PIPESTATUS[0]}"; ls -l out/$n.3mm || true
           done
       - name: Diagnose reopen (gdb)
@@ -89,7 +85,6 @@ jobs:
           path: |
             out/secondtake.3cn
             out/*.3mm
-            out/zcalib.txt
             out/png/*.png
             out/r-*/take.mp4
             out/r-*/events.txt

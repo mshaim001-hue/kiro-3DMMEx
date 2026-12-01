@@ -1607,7 +1607,6 @@ bool APP::_FReadTitlesFromReg(PGST *ppgst)
         {3, PszLit("N3DMM EXPANSION/N3DMMExp")},        // Nickelodeon 3D Movie Maker expansion pack (unofficial)
         {4, PszLit("Doraemon Character Kit/DORAEMON")}, // Doraemon Character Kit
         {5, PszLit("Expansions/EXPANSIONS")},           // 3DMM Expansion Pack (unofficial)
-        {6, PszLit("Second Take/SECONDTK")},            // Second Take own content (src/studio/secondtake_content.cpp)
     };
 
     if ((pgst = GST::PgstNew(SIZEOF(int32_t))) == pvNil)
@@ -3238,7 +3237,8 @@ bool APP::FGetOnn(PSTN pstn, int32_t *ponn)
         fprintf(stderr, "Could not find font: %s\n", pstn->Psz());
 #endif // KAUAI_SDL
 
-        if (!_fFontError)
+        // Second Take: headless servers may run without Microsoft core fonts; text then uses the mapped font.
+        if (!_fFontError && getenv("SECONDTAKE_FONT_FALLBACK") == pvNil)
         {
             PushErc(ercSocNoDefaultFont);
             _fFontError = fTrue;

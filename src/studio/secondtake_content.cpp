@@ -14,7 +14,10 @@
 
 ASSERTNAME
 
-// Content IDs. sid 6 is registered as "Second Take/SECONDTK" in utest.cpp.
+// Content source id 5 = "Expansions/EXPANSIONS", a loader slot every stock 3DMMEx build registers
+// (utest.cpp vrgExpansionTitles). Install: "Microsoft Kids/EXPANSIONS/secondtake.3cn". The cnos below
+// (0x5354....) are chosen not to collide with the 3DMM Expansion Pack if both are installed.
+const int32_t ksidSecondTake = 5;
 const int32_t kcnoStBkgd = 0x53540001;
 const int32_t kcnoStTmpl = 0x53540101;
 
@@ -431,14 +434,14 @@ static bool _FNewMovie(STDIO *pstdio, const char *pszSpec, const char *pszOut)
         return false;
     TAG tag;
     ClearPb(&tag, SIZEOF(tag));
-    tag.sid = 6;
+    tag.sid = ksidSecondTake;
     tag.ctg = kctgBkgd;
     tag.cno = cnoBkgd;
     bool fOk = pmvie->FAddScen(&tag);
     fprintf(stderr, "secondtake: FAddScen %d\n", (int)fOk);
     TAG tagTmpl;
     ClearPb(&tagTmpl, SIZEOF(tagTmpl));
-    tagTmpl.sid = 6;
+    tagTmpl.sid = ksidSecondTake;
     tagTmpl.ctg = kctgTmpl;
     tagTmpl.cno = kcnoStTmpl;
     fOk = fOk && pmvie->FInsActr(&tagTmpl);
@@ -511,6 +514,8 @@ bool SecondTakeContent(STDIO *pstdio, int32_t *plwExit)
     if (pszBuild == nullptr && pszNew == nullptr && pszDumpBkgd == nullptr)
         return false;
     *plwExit = 1;
+    if (pszDumpBkgd == nullptr)
+        vpers->Clear(); // boot document (-A <nonexistent>) is not used by build/new; drop its open error
     if (pszBuild != nullptr && !_FBuildContent(pszBuild))
     {
         fprintf(stderr, "secondtake: build failed\n");

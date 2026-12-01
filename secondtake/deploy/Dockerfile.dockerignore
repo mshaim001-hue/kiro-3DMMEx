@@ -1,0 +1,6 @@
+.git
+build
+dist
+**/__pycache__
+.hypothesis
+.pytest_cache

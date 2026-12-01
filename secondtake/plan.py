@@ -102,6 +102,10 @@ class Report:
     warnings: list
 
 
+def _fmt_dec(v) -> str:
+    return format(Decimal(str(v)).normalize(), "f").replace(".", ",")
+
+
 def _fmt_s(frames: int, fps: int) -> str:
     return f"{Fraction(frames, fps).__float__():.2f}".rstrip("0").rstrip(".").replace(".", ",")
 
@@ -120,8 +124,8 @@ def plan_report(params: EditParams, manifest: Manifest) -> Report:
         elif kind == "wait":
             f, n = int(r[2]), int(r[3])
             req = params.pause_s
-            applied.append(f"{params.actor}: пауза {str(req).replace('.', ',')} с → {n} кадров при {fps} fps "
-                           f"(фактически {_fmt_s(n, fps)} с), стоит на кадрах {f + 1}–{f + n}")
+            applied.append(f"{params.actor}: пауза: запрошено {_fmt_dec(req)} с → {n} кадров ({fps} кадров/с) → "
+                           f"фактически {_fmt_s(n, fps)} с; стоит на кадрах {f + 1}–{f + n}")
             if manifest.motion_end_frame is not None and manifest.scene_last_frame is not None:
                 cut = manifest.motion_end_frame + n - manifest.scene_last_frame
                 if cut > 0:

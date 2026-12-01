@@ -68,16 +68,20 @@ command -v caffeinate >/dev/null && { pgrep -fx "caffeinate -dims" >/dev/null ||
 step "образ $IMAGE"
 if [ -n "$USB" ]; then
   # offline: load from the bundle; never pull, never build
-  while IFS=$'\t' read -r stem ref id; do
-    have="$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)"
-    if [ "$have" = "$id" ]; then step "$ref уже загружен"; continue; fi
+  # Image identity that does not depend on the image store (classic vs containerd): hash of the layer diff IDs.
+  # Archive integrity itself is checked with SHA256SUMS computed where the archive was made.
+  layers() { docker image inspect -f '{{json .RootFS.Layers}}' "$1" 2>/dev/null | shasum -a 256 | cut -c1-64; }
+  while IFS=$'\t' read -r stem ref id lh; do
+    if docker image inspect "$ref" >/dev/null 2>&1 && [ -n "${lh:-}" ] && [ "$(layers "$ref")" = "$lh" ]; then
+      step "$ref уже загружен"; continue
+    fi
     step "проверяю контрольные суммы $stem"
     (cd "$USB/images" && grep " $stem.tar.part" SHA256SUMS | shasum -a 256 -c --quiet -) || fail "архив $stem повреждён"
     step "docker load $stem"
     cat "$USB/images/$stem.tar.part"* | docker load -q >/dev/null || fail "docker load $stem"
-    have="$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)"
-    [ "$have" = "$id" ] || fail "после загрузки $ref имеет id $have, ожидался $id"
-    step "загружен $ref ($id)"
+    docker image inspect "$ref" >/dev/null 2>&1 || fail "после загрузки нет $ref"
+    if [ -n "${lh:-}" ] && [ "$(layers "$ref")" != "$lh" ]; then fail "слои $ref не совпадают с комплектом"; fi
+    step "загружен $ref (слои $(layers "$ref" | cut -c1-12))"
   done < "$USB/images/IMAGES.tsv"
   export SECONDTAKE_PULL=never
 elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -97,14 +101,55 @@ elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   fi
 fi
 step "образ скачан"
+# --- 2b. Host Ollama (Metal). Docker on macOS has no GPU: the image's CPU-only model needs minutes per note.
+MODEL="$(grep -oE 'qwen[0-9.]+:[0-9a-z.]+' "$ROOT/secondtake/deploy/Dockerfile" | head -1)"
+OLLAMA_BIN="$(command -v ollama || true)"; [ -z "$OLLAMA_BIN" ] && [ -x /Applications/Ollama.app/Contents/Resources/ollama ] && OLLAMA_BIN=/Applications/Ollama.app/Contents/Resources/ollama
+if [ -n "$OLLAMA_BIN" ] && [ "${SECONDTAKE_HOST_LLM:-1}" = 1 ]; then
+  export OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_MODELS="$HOME/.ollama/models"   # loopback only
+  M="$OLLAMA_MODELS/manifests/registry.ollama.ai/library/${MODEL%%:*}/${MODEL##*:}"
+  if [ ! -s "$M" ]; then
+    if [ -n "$USB" ] && [ -d "$USB/ollama-models" ]; then
+      step "копирую модель $MODEL с USB"
+      UM="$USB/ollama-models/${M#$OLLAMA_MODELS/}"
+      [ -s "$UM" ] || fail "на USB нет модели $MODEL"
+      mkdir -p "$OLLAMA_MODELS/blobs"
+      for b in $(python3 -c "import json,sys;m=json.load(open(sys.argv[1]));print(' '.join(l['digest'] for l in [m['config']]+m['layers']))" "$UM"); do
+        n="${b/:/-}"; f="$OLLAMA_MODELS/blobs/$n"
+        if [ -f "$USB/ollama-models/blobs/$n" ]; then cp "$USB/ollama-models/blobs/$n" "$f.tmp"
+        else cat "$USB/ollama-models/blobs/$n.part"* > "$f.tmp"; fi   # parts: FAT32-safe split
+        [ "$(shasum -a 256 "$f.tmp" | cut -c1-64)" = "${b#sha256:}" ] || { rm -f "$f.tmp"; fail "файл модели повреждён: $n"; }
+        mv "$f.tmp" "$f"
+      done
+      mkdir -p "$(dirname "$M")"; cp "$UM" "$M"   # manifest last: the model appears only when all blobs are verified
+      step "модель проверена по SHA-256"
+    elif [ -z "$USB" ]; then
+      step "скачиваю модель $MODEL"; "$OLLAMA_BIN" pull "$MODEL" >/dev/null || fail "ollama pull $MODEL"
+    fi
+  fi
+  if [ -s "$M" ]; then
+    curl -fsS -m 3 http://127.0.0.1:11434/api/tags >/dev/null 2>&1 || (nohup "$OLLAMA_BIN" serve >> "$LOGDIR/ollama.log" 2>&1 &)
+    for i in $(seq 1 30); do curl -fsS -m 3 http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
+    curl -fsS -m 120 http://127.0.0.1:11434/api/generate -d "{\"model\":\"$MODEL\",\"prompt\":\"ok\",\"stream\":false,\"keep_alive\":-1,\"options\":{\"num_predict\":1}}" >/dev/null \
+      || fail "Ollama на хосте не отвечает (лог: $LOGDIR/ollama.log)"
+    export SECONDTAKE_LLM_URL=http://host.docker.internal:11434
+    step "модель $MODEL загружена в Ollama хоста (Metal), слушает только 127.0.0.1"
+  else
+    step "ВНИМАНИЕ: модели $MODEL нет на хосте — использую модель внутри образа (без GPU, медленно)"
+  fi
+else
+  step "ВНИМАНИЕ: Ollama на хосте не найден — модель внутри образа (без GPU, медленно)"
+fi
+want_llm="${SECONDTAKE_LLM_URL:-internal}"
 running="$(docker inspect -f '{{.State.Running}} {{.Image}}' secondtake 2>/dev/null || true)"
+have_llm="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' secondtake 2>/dev/null | sed -n 's/^SECONDTAKE_LLM_URL=//p' | head -1)"; have_llm="${have_llm:-internal}"
+[ "$have_llm" = "http://localhost:11434" ] && have_llm=internal
 want="$(docker image inspect -f '{{.Id}}' "$IMAGE")"
-if [ "$running" = "true $want" ] && curl -fsS http://127.0.0.1:8080/healthz 2>/dev/null | grep -q '"ready": true'; then
+if [ "$running" = "true $want" ] && [ "$have_llm" = "$want_llm" ] && curl -fsS -m 5 http://127.0.0.1:8080/healthz 2>/dev/null | grep -q '"ready": true'; then
   step "приложение уже работает с этим образом"
 else
   SECONDTAKE_IMAGE="$IMAGE" bash "$ROOT/secondtake/deploy/up.sh" 8080 || fail "приложение не поднялось (docker logs secondtake)"
 fi
-step "локально: $(curl -fsS http://127.0.0.1:8080/healthz)"
+step "локально: $(curl -fsS -m 5 http://127.0.0.1:8080/healthz)"
 if [ "$LOCAL_ONLY" = 1 ]; then
   step "--local-only: туннель не запускаю"; echo "Время: $(( $(date +%s) - T0 )) с; лог: $LOG"; exit 0
 fi

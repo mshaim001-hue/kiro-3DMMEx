@@ -29,7 +29,8 @@ jobs:
           save() { # $1 ref, $2 file stem
             docker image inspect "$1" --format '{{.Architecture}}' | grep -qx arm64
             docker save "$1" | split -b 1900m -d -a 2 - "usb/images/$2.tar.part"
-            printf '%s\t%s\t%s\n' "$2" "$1" "$(docker image inspect "$1" --format '{{.Id}}')" >> usb/images/IMAGES.tsv
+            lh=$(docker image inspect "$1" -f '{{json .RootFS.Layers}}' | sha256sum | cut -c1-64)
+            printf '%s\t%s\t%s\t%s\n' "$2" "$1" "$(docker image inspect "$1" --format '{{.Id}}')" "$lh" >> usb/images/IMAGES.tsv
           }
           save "$ST" second-take-v0.3.0-arm64
           save "$CF" cloudflared-2025.11.1-arm64

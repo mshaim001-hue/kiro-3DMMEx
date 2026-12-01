@@ -8,7 +8,7 @@ A director's note in plain language becomes checked scene parameters; 3DMMEx (a 
     docker run --rm -p 7860:7860 secondtake      # http://localhost:7860
 
 The image builds 3DMMEx, our own scene content (src/studio/secondtake_content.cpp) and the source movie,
-pulls the local model (Ollama, qwen2.5:3b) and keeps only the engine files the pipeline opens
+pulls the local model (Ollama, qwen2.5:7b, Apache-2.0) and keeps only the engine files the pipeline opens
 (secondtake/deploy/bootstrap.sh). No Microsoft sample movies or scene content, no Microsoft core fonts.
 
 ## Tests

@@ -34,6 +34,8 @@ open(out, "w").write("\n".join(sorted(opened)) + "\n")
 open(out.replace("needed", "checked-only"), "w").write("\n".join(sorted(checked - opened)) + "\n")
 PY
 mkdir -p "$OUT/dist"
+# directory skeleton without files (the engine requires e.g. "Microsoft Kids/Users" to exist)
+(cd "$DIST" && find . -type d -exec mkdir -p "$OUT/dist/{}" \;)
 (cd "$DIST" && while IFS= read -r f; do mkdir -p "$OUT/dist/$(dirname "$f")"; cp -p "$f" "$OUT/dist/$f"; done < "$OUT/needed.txt")
 echo "== engine files opened by the full pipeline ($(wc -l < "$OUT/needed.txt")); stat/access only, not copied: $(wc -l < "$OUT/checked-only.txt")"; (cd "$OUT/dist" && find . -type f -printf '%s\t%p\n' | sort -k2)
 echo "== all installed files: $(find "$DIST" -type f | wc -l), $(du -sh "$DIST" | cut -f1); kept: $(du -sh "$OUT/dist" | cut -f1)"

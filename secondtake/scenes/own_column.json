@@ -2,19 +2,46 @@
   "id": "own_column",
   "title": "Куб и колонна",
   "public": true,
-  "provenance": "Собственный процедурный контент: src/studio/secondtake_content.cpp (фон, камера, карта глубины, модель куба). Сторонних ассетов нет.",
+  "provenance": "Фон, камера, карта глубины и модель куба построены процедурно (src/studio/secondtake_content.cpp). Палитра скопирована из 3D Movie Maker (3dmovie.chk), материал куба использует её штатный диапазон.",
   "movie_spec": "53540001:6:2:-0.5:0:24:20",
   "camera": "камера 0 из 1, фиксированная; «слева/справа» — стороны кадра этой камеры",
   "fps": 6,
   "scene_last_frame": 45,
   "motion_end_frame": 25,
   "actors": [
-    {"name": "куб", "aliases": ["кубик", "куба", "кубу", "Second Take Cube"], "scene": 0, "index": 0,
-     "first_frame": 1, "last_frame": 45}
+    {
+      "name": "куб",
+      "aliases": [
+        "кубик",
+        "куба",
+        "кубу",
+        "Second Take Cube"
+      ],
+      "scene": 0,
+      "index": 0,
+      "first_frame": 1,
+      "last_frame": 45
+    }
   ],
   "obstacles": [
-    {"name": "колонна", "aliases": ["колонной", "колонну", "колонны", "столб", "столбом"],
-     "occlusion_verified": true, "behind_offset": [0, 0, -4], "peek_offsets": {}, "pass_frame": 13,
-     "verified_by": "прогон 46483954201: behind.3mm кадр 12 куб скрыт, кадр 14 видна левая кромка"}
+    {
+      "name": "колонна",
+      "aliases": [
+        "колонной",
+        "колонну",
+        "колонны",
+        "столб",
+        "столбом"
+      ],
+      "occlusion_verified": true,
+      "behind_offset": [
+        0,
+        0,
+        -4
+      ],
+      "peek_offsets": {},
+      "pass_frame": 13,
+      "verified_by": "прогон 46483954201: behind.3mm кадр 12 куб скрыт, кадр 14 видна левая кромка"
+    }
   ]
 }

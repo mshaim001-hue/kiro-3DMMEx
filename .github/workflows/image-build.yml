@@ -1,0 +1,38 @@
+name: image-build
+# Build and test the deployable image on x86_64 and arm64 (GitHub-hosted runners, build/test only).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host
+        run: uname -m; nproc; free -g | head -2; docker version --format '{{.Server.Version}} {{.Server.Arch}}'
+      - name: One-command start (build + run + readiness)
+        run: |
+          t0=$(date +%s)
+          secondtake/deploy/up.sh 8080 2>&1 | grep -vE "^#[0-9]+ " | tail -5
+          echo "up.sh total seconds: $(( $(date +%s) - t0 ))"
+          docker image ls secondtake --format 'image size: {{.Size}}'
+          docker inspect --format '{{.State.Health.Status}}' secondtake || true
+      - name: Restart = cold start of the container
+        run: |
+          docker restart secondtake >/dev/null; t0=$(date +%s.%N)
+          until curl -fsS localhost:8080/healthz >/dev/null 2>&1; do sleep 0.5; done
+          echo "cold start (restart -> ready): $(python3 -c "import time;print(round(time.time()-$t0,1))") s"
+      - name: Pause 2.25 s command
+        run: scripts/demo-e2e.sh http://localhost:8080 out "Куб, уйди за столб и постой за ним 2,25 секунды"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: image-${{ matrix.runner }}
+          retention-days: 7
+          path: out/

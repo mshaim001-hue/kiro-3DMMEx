@@ -36,4 +36,5 @@ ENV SECONDTAKE_EXE=/opt/st/dist/3dmovie SECONDTAKE_SOURCE=/opt/st/front.3mm \
     SECONDTAKE_CONTENT=/opt/st/dist/Microsoft\ Kids/EXPANSIONS/secondtake.3cn \
     SECONDTAKE_WORK=/tmp/st-work SECONDTAKE_FONT_FALLBACK=1 PORT=7860 HOME=/tmp
 EXPOSE 7860
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=3 CMD curl -fsS http://localhost:7860/healthz || exit 1
 CMD ["/app/secondtake/deploy/start.sh"]

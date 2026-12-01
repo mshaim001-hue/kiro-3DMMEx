@@ -6,10 +6,10 @@ BASE="$1"; OUT="$2"; shift 2; mkdir -p "$OUT"; i=0
 for note in "$@"; do i=$((i+1))
   id=$(curl -sf -X POST "$BASE/api/take" -H 'Content-Type: application/json' \
        -d "$(python3 -c 'import json,sys; print(json.dumps({"command": sys.argv[1]}))' "$note")" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
-  for t in $(seq 1 400); do
+  t0=$(date +%s.%N); for t in $(seq 1 400); do
     curl -sf "$BASE/api/job/$id" > "$OUT/job$i.json"
     st=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$OUT/job$i.json")
-    case "$st" in готово|"не применено"|ошибка) break;; esac; sleep 2
+    case "$st" in готово|"не применено"|ошибка) echo " client seconds: $(python3 -c "import time;print(round(time.time()-$t0,1))")"; break;; esac; sleep 1
   done
   python3 - "$OUT/job$i.json" <<'PY'
 import json, sys
@@ -21,6 +21,6 @@ if "render" in j: print(f" render: {j['render']['frames']} frames in {j['render'
 if "track" in j:
     t = j["track"]; print(" track x,z: " + " ".join(f"{f}:{v[0]:g},{v[1]:g}" for f, v in sorted((int(k), v) for k, v in t.items()) if f in (1,2,12,13,14,20,22,23,27,28,30,34,39,45)))
 PY
-  if grep -q '"files"' "$OUT/job$i.json"; then curl -sf "$BASE/files/jobs/$id/take.mp4" -o "$OUT/job$i.mp4"; curl -sf "$BASE/files/jobs/$id/take.3mm" -o "$OUT/job$i.3mm"; fi
+  if grep -q '"files"' "$OUT/job$i.json"; then curl -sf "$BASE/files/jobs/$id/take.mp4" -o "$OUT/job$i.mp4"; curl -sf "$BASE/files/jobs/$id/second-take.zip" -o "$OUT/job$i.zip"; fi
 done
 curl -sf "$BASE/files/orig/take.mp4" -o "$OUT/orig.mp4"; curl -sf "$BASE/" -o "$OUT/index.html"; ls -l "$OUT"

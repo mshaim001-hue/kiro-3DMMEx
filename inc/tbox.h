@@ -263,6 +263,11 @@ class TBOX : public TBOX_PAR
     {
         return _pscen;
     }
+    // Second Take: box rectangle for the headless text overlay
+    void GetRcInspect(RC *prc)
+    {
+        *prc = _rc;
+    }
     bool FTextSelected(void);
     bool FSetAcrBack(ACR acr);
     bool FSetAcrText(ACR acr);

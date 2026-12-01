@@ -37,6 +37,25 @@ static bool _FDumpEvents(PMVIE pmvie, const char *pszPath)
         fprintf(pf, "scene %d frames %d %d actors %d bkgd \"%s\" cno 0x%x cam %d/%d\n", (int)iscen,
                 (int)pscen->NfrmFirst(), (int)pscen->NfrmLast(), (int)pscen->Cactr(), stnBkgd.Psz(),
                 (unsigned)tagBkgd.cno, (int)icam, (int)ccam);
+        for (int32_t itbox = 0; itbox < pscen->Ctbox(); itbox++)
+        {
+            PTBOX ptbox = pscen->PtboxFromItbox(itbox);
+            int32_t nfrmFirst = 0, nfrmLast = 0;
+            if (ptbox == pvNil)
+                continue;
+            ptbox->FGetLifetime(&nfrmFirst, &nfrmLast);
+            int32_t ccp = ptbox->CpMac() - 1;
+            std::string text(ccp > 0 ? ccp : 0, ' ');
+            if (ccp > 0)
+                ptbox->FetchRgch(0, ccp, (achar *)&text[0]);
+            for (char &c : text)
+                if (c == '\r')
+                    c = '|';
+            RC rc;
+            ptbox->GetRcInspect(&rc);
+            fprintf(pf, "tbox %d frames %d %d rect %d %d %d %d text \"%s\"\n", (int)itbox, (int)nfrmFirst, (int)nfrmLast,
+                    (int)rc.xpLeft, (int)rc.ypTop, (int)rc.Dxp(), (int)rc.Dyp(), text.c_str());
+        }
         PGL pgl = pscen->PglRollCall();
         for (int32_t iactr = 0; pgl != pvNil && iactr < pgl->IvMac(); iactr++)
         {

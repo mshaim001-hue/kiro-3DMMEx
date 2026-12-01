@@ -19,7 +19,9 @@ static bool _FRenderFrames(PMVIE pmvie)
         {
             if (!pscen->FGotoFrm(nfrm))
                 return false;
+            pmvie->Pbwld()->MarkDirty(); // full redraw: the text overlay must not persist into the next frame
             pmvie->Pbwld()->Render();
+            SecondTakeDrawText(pmvie);
             STN stn;
             FNI fni;
             if (!stn.FFormatSz(PszLit("cel%04d.dib"), ifrm++) || !fni.FBuildFromPath(&stn) ||
@@ -44,6 +46,35 @@ int32_t SecondTakeHeadless(FNI *pfniDoc)
     PMCC pmcc = NewObj MCC(kdxpWorkspace, kdypWorkspace, kcbStudioCache);
     if (pmcc == pvNil || pbwldInit == pvNil)
         return 1;
+    if (getenv("SECONDTAKE_DUMP_PALETTE") != pvNil)
+    {
+        // the engine palette as "r g b" lines, so external art can be mapped to exact palette indices
+        PGL pglclr = GPT::PglclrGetPalette();
+        FILE *pf = fopen(getenv("SECONDTAKE_DUMP_PALETTE"), "w");
+        for (int32_t i = 0; pf != nullptr && pglclr != pvNil && i < pglclr->IvMac(); i++)
+        {
+            CLR clr;
+            pglclr->Get(i, &clr);
+            fprintf(pf, "%d %d %d\n", clr.bRed, clr.bGreen, clr.bBlue);
+        }
+        if (pf != nullptr)
+            fclose(pf);
+        ReleasePpo(&pglclr);
+        if (getenv("SECONDTAKE_ASSEMBLE") == pvNil)
+        {
+            ReleasePpo(&pmcc);
+            ReleasePpo(&pbwldInit);
+            return pf != nullptr ? 0 : 1;
+        }
+    }
+    if (getenv("SECONDTAKE_ASSEMBLE") != pvNil)
+    {
+        vpers->Clear();
+        lwExit = SecondTakeAssemble(pmcc, getenv("SECONDTAKE_ASSEMBLE")) ? 0 : 1;
+        ReleasePpo(&pmcc);
+        ReleasePpo(&pbwldInit);
+        return lwExit;
+    }
     if (getenv("SECONDTAKE_BUILD") != pvNil || getenv("SECONDTAKE_NEW") != pvNil)
     {
         vpers->Clear();

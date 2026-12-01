@@ -1,0 +1,45 @@
+name: asm-test
+# Engine milestone: transparent cut-out with two poses + editable caption -> assemble -> reopen -> headless render.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  asm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sudo apt-get update > /dev/null
+          sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libgtk-3-dev libfontconfig-dev xvfb gdb ffmpeg fonts-dejavu-core > /dev/null
+          cmake --preset sdl-debug > /dev/null && cmake --build build/sdl-debug --target install 2>&1 | grep -E "error|warning: unused" | head -20
+          test -x dist/sdl-debug/3dmovie
+      - name: Milestone
+        run: |
+          D="$PWD/dist/sdl-debug"; E="$D/3dmovie"; mkdir -p "$D/Microsoft Kids/EXPANSIONS" out ~/.config
+          export SECONDTAKE_HEADLESS=1 SECONDTAKE_FONT_FALLBACK=1
+          run() { timeout 120 xvfb-run -a "$@" 2>&1 | grep -aE "secondtake|Assert|erc=" ; return ${PIPESTATUS[0]}; }
+          SECONDTAKE_DUMP_PALETTE=out/palette.txt run "$E" -A /tmp/none.3mm; wc -l out/palette.txt
+          python3 scripts/cutout-caption-test.py out/palette.txt out/w "$D/Microsoft Kids/EXPANSIONS/secondtake.3cn"
+          SECONDTAKE_ASSEMBLE=out/w/spec.txt run "$E" -A /tmp/none.3mm; echo "assemble exit=$?"
+          SECONDTAKE_DUMP_EVENTS="$PWD/out/events.txt" run "$E" -A "$PWD/out/w/test.3mm"; echo "reopen exit=$?"
+          grep -E "^scene|^tbox|^actor|aet 2 " out/events.txt
+          mkdir -p out/frames && (cd out/frames && SECONDTAKE_DUMP_FRAMES=1 timeout 120 xvfb-run -a "$E" -A "$PWD/../w/test.3mm" 2>&1 | grep -a secondtake)
+          ls out/frames | wc -l
+          python3 scripts/cutout-caption-test.py --check out/palette.txt out/frames out/events.txt
+      - name: Frames as PNG
+        if: always()
+        run: |
+          mkdir -p out/png; for f in out/frames/cel000{0,5,6,9}.dib out/frames/cel001{0,7}.dib; do [ -f $f ] && ffmpeg -loglevel error -y -i $f out/png/$(basename $f .dib).png; done; ls out/png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: asm-test
+          retention-days: 14
+          path: |
+            out/png/
+            out/events.txt
+            out/palette.txt

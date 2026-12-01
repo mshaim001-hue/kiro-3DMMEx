@@ -21,4 +21,7 @@ bool SecondTakeRunMovie(MVIE *pmvie, int32_t *plwExit);
 // Build/new/edit/dump as above; SECONDTAKE_DUMP_FRAMES renders every frame with the engine (cel%04d.dib).
 class FNI;
 int32_t SecondTakeHeadless(FNI *pfniDoc);
+// Multi-shot assembly from a spec (src/studio/secondtake_assemble.cpp) and the headless text overlay.
+bool SecondTakeAssemble(MCC *pmcc, const char *pszSpec);
+void SecondTakeDrawText(MVIE *pmvie);
 #endif

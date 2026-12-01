@@ -99,6 +99,7 @@ target_sources(studio
     "${PROJECT_SOURCE_DIR}/src/studio/secondtake.cpp"
     "${PROJECT_SOURCE_DIR}/src/studio/secondtake_content.cpp"
     "${PROJECT_SOURCE_DIR}/src/studio/secondtake_headless.cpp"
+    "${PROJECT_SOURCE_DIR}/src/studio/secondtake_assemble.cpp"
     "${PROJECT_SOURCE_DIR}/src/studio/splot.cpp"
     "${PROJECT_SOURCE_DIR}/src/studio/stdiobrw.cpp"
     "${PROJECT_SOURCE_DIR}/src/studio/stdioscb.cpp"

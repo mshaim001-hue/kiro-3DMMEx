@@ -89,6 +89,11 @@ class BWLD : public BWLD_PAR
     static void CloseBRender(void);
 
     // Dirtying the BRender world and bitmap
+    // Second Take: the rendered 8-bit working buffer (headless text overlay)
+    PGPT PgptWorkingInspect(void)
+    {
+        return _pgptWorking;
+    }
     void MarkDirty(void)
     {
         _fWorldChanged = fTrue;

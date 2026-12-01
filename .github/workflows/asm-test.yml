@@ -27,7 +27,7 @@ jobs:
           python3 scripts/cutout-caption-test.py out/palette.txt out/w "$D/Microsoft Kids/EXPANSIONS/secondtake.3cn"
           SECONDTAKE_ASSEMBLE=out/w/spec.txt run "$E" -A /tmp/none.3mm; rc=$?; echo "assemble exit=$rc"
           if [ $rc != 0 ]; then
-            SECONDTAKE_ASSEMBLE=out/w/spec.txt timeout 180 xvfb-run -a gdb -batch -ex run -ex "bt 16" --args "$E" -A /tmp/none.3mm 2>&1 \
+            SECONDTAKE_ASSEMBLE=out/w/spec.txt xvfb-run -a timeout -s INT 40 gdb -batch -ex run -ex "bt 20" --args "$E" -A /tmp/none.3mm 2>&1 \
               | grep -aE "^#[0-9]+|signal|secondtake" | sed -E 's/ \([^)]*\) at / at /; s#/home/runner/work/kiro-3DMMEx/kiro-3DMMEx/##' | head -24
           fi
           SECONDTAKE_DUMP_EVENTS="$PWD/out/events.txt" run "$E" -A "$PWD/out/w/test.3mm"; echo "reopen exit=$?"

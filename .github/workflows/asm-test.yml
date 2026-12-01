@@ -21,7 +21,8 @@ jobs:
         run: |
           D="$PWD/dist/sdl-debug"; E="$D/3dmovie"; mkdir -p "$D/Microsoft Kids/EXPANSIONS" out ~/.config
           export SECONDTAKE_HEADLESS=1 SECONDTAKE_FONT_FALLBACK=1
-          run() { timeout 120 xvfb-run -a "$@" 2>&1 | grep -aE "secondtake|Assert|erc=" ; return ${PIPESTATUS[0]}; }
+          set +e
+          run() { timeout 120 xvfb-run -a "$@" > /tmp/run.log 2>&1; rc=$?; grep -aE "secondtake|Assert|erc=|rror" /tmp/run.log | grep -v ALSA | tail -20; echo "  -> exit $rc"; [ $rc = 0 ] || tail -8 /tmp/run.log | grep -vE "ALSA|jack"; return $rc; }
           SECONDTAKE_DUMP_PALETTE=out/palette.txt run "$E" -A /tmp/none.3mm; wc -l out/palette.txt
           python3 scripts/cutout-caption-test.py out/palette.txt out/w "$D/Microsoft Kids/EXPANSIONS/secondtake.3cn"
           SECONDTAKE_ASSEMBLE=out/w/spec.txt run "$E" -A /tmp/none.3mm; echo "assemble exit=$?"
@@ -29,7 +30,7 @@ jobs:
           grep -E "^scene|^tbox|^actor|aet 2 " out/events.txt
           mkdir -p out/frames && (cd out/frames && SECONDTAKE_DUMP_FRAMES=1 timeout 120 xvfb-run -a "$E" -A "$PWD/../w/test.3mm" 2>&1 | grep -a secondtake)
           ls out/frames | wc -l
-          python3 scripts/cutout-caption-test.py --check out/palette.txt out/frames out/events.txt
+          python3 scripts/cutout-caption-test.py --check out/palette.txt out/frames out/events.txt || exit 1
       - name: Frames as PNG
         if: always()
         run: |

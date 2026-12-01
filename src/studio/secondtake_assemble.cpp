@@ -480,9 +480,13 @@ static bool _FLine(ASM &a, const std::string &line, int lineno)
         chp.dypFont = (int32_t)num(7);
         chp.acrFore = ACR((uint8_t)num(8), (uint8_t)num(9), (uint8_t)num(10));
         chp.acrBack = ACR(fTrue, fTrue);
+        // No undo while inserting: TBOX::FAddUndo looks the box up in the scene, and SCEN::PtboxFromItbox never
+        // returns for a box that is not in the scene yet (infinite loop).
+        ptbox->SetCundbMax(0);
         bool fOk = ptbox->FReplaceRgch((void *)text.c_str(), (int32_t)text.size(), 0, 0, &chp, pvNil, fdocNil);
         ptbox->SetStartFrame(f1);
         fOk = fOk && pscen->FAddTboxCore(ptbox) && ptbox->FGotoFrame(f1);
+        ptbox->SetCundbMax(1);
         if (fOk && f2 <= pscen->NfrmLast())
         {
             fOk = _FGotoA(a, f2) && ptbox->FGotoFrame(f2);

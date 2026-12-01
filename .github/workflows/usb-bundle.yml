@@ -1,0 +1,43 @@
+name: usb-bundle
+# Offline recovery bundle: arm64 images of Second Take (pinned in image.lock) and cloudflared (cloudflared.lock)
+# as `docker save` archives split into <2 GB parts (FAT32-safe), with SHA256SUMS and the image IDs.
+# The package stays private; this runner reads it with GITHUB_TOKEN. No tunnel token is involved.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pull pinned arm64 images
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          ST=$(grep -vE '^\s*(#|$)' secondtake/deploy/image.lock | head -1)
+          CF=$(grep -vE '^\s*(#|$)' secondtake/deploy/cloudflared.lock | head -1)
+          docker pull --platform linux/arm64 -q "$ST"; docker pull --platform linux/arm64 -q "$CF"
+          # local tags without the digest, so the Mac can run them with --pull never after docker load
+          docker tag "$ST" "${ST%@*}"; docker tag "$CF" "${CF%@*}"
+          echo "ST=${ST%@*}" >> $GITHUB_ENV; echo "CF=${CF%@*}" >> $GITHUB_ENV
+          docker logout ghcr.io
+      - name: docker save, split, checksums
+        run: |
+          mkdir -p usb/images
+          save() { # $1 ref, $2 file stem
+            docker image inspect "$1" --format '{{.Architecture}}' | grep -qx arm64
+            docker save "$1" | split -b 1900m -d -a 2 - "usb/images/$2.tar.part"
+            printf '%s\t%s\t%s\n' "$2" "$1" "$(docker image inspect "$1" --format '{{.Id}}')" >> usb/images/IMAGES.tsv
+          }
+          save "$ST" second-take-v0.3.0-arm64
+          save "$CF" cloudflared-2025.11.1-arm64
+          (cd usb/images && sha256sum *.part* > SHA256SUMS)
+          cat usb/images/IMAGES.tsv usb/images/SHA256SUMS; du -sh usb/images/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: usb-images-arm64
+          retention-days: 7
+          compression-level: 0
+          path: usb/images/

@@ -15,7 +15,7 @@ from secondtake.plan import EditParams
 from secondtake.scene import canonical
 
 LLM_URL = os.environ.get("SECONDTAKE_LLM_URL", "http://localhost:11434")
-LLM_MODEL = os.environ.get("SECONDTAKE_LLM_MODEL", "qwen2.5:3b")
+LLM_MODEL = os.environ.get("SECONDTAKE_LLM_MODEL", "qwen2.5:7b")
 
 FIELDS = ("actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_at_s", "keep_until_s", "peek")
 

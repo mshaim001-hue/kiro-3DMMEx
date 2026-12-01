@@ -18,7 +18,7 @@ fi
 "$DOCKER" rm -f secondtake >/dev/null 2>&1 || true
 t0=$(date +%s)
 "$DOCKER" run -d --name secondtake --network secondtake-net --restart unless-stopped \
-  -p "127.0.0.1:$PORT:7860" --memory 6g "$IMAGE" >/dev/null
+  -p "127.0.0.1:$PORT:7860" "$IMAGE" >/dev/null
 for i in $(seq 1 300); do
   if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
     echo "ready on http://127.0.0.1:$PORT after $(( $(date +%s) - t0 )) s"; curl -fsS "http://127.0.0.1:$PORT/healthz"; echo; exit 0

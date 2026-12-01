@@ -9,7 +9,7 @@ on:
         description: "image version tag, e.g. v0.2.0"
         required: true
       model:
-        default: "qwen2.5:3b"
+        default: "qwen2.5:7b"
 permissions:
   contents: read
   packages: write

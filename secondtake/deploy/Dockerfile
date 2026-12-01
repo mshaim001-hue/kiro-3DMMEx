@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libsdl2-2.0-0 l
 RUN curl -fsSL https://ollama.com/install.sh | sh && \
     find / -xdev -type d \( -name 'cuda_v*' -o -name 'rocm*' -o -name 'vulkan' \) -path '*ollama*' -prune -exec rm -rf {} + ; \
     du -sh /usr/local/lib/ollama 2>/dev/null || true
-ARG LLM_MODEL=qwen2.5:3b
+ARG LLM_MODEL=qwen2.5:7b
 ENV SECONDTAKE_LLM_MODEL=${LLM_MODEL} OLLAMA_MODELS=/opt/ollama
 RUN (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama pull ${LLM_MODEL} && mkdir -p /licenses && \
     ollama show --license ${LLM_MODEL} > /licenses/model-${LLM_MODEL}-LICENSE.txt && \

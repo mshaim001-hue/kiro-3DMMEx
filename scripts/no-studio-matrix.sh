@@ -7,7 +7,7 @@ export SECONDTAKE_FONT_FALLBACK=1
 FILES=$(cd "$DIST/Microsoft Kids/3D Movie Maker" && ls *.chk *.3th)
 OPS="move:0:0:2:-1:0:0:-4;wait:0:0:13:14"
 variant() { # $1 name, $2.. files to remove
-  local name="$1"; shift; local d="/tmp/nsv/$name"; rm -rf "$d"; cp -a "$DIST" "$d"
+  local name="$1"; shift; local d="/tmp/nsv/$name"; mkdir -p /tmp/nsv; rm -rf "$d"; cp -a "$DIST" "$d" || { echo "copy failed"; return; }
   for f in "$@"; do rm -f "$d/Microsoft Kids/3D Movie Maker/$f"; done
   local w="$OUT/$name"; mkdir -p "$w"
   SECONDTAKE_EDIT="$OPS" SECONDTAKE_OUT="$w/take.3mm" timeout 120 xvfb-run -a "$d/3dmovie" -A "$SRC" > "$w/edit.log" 2>&1; local e=$?
@@ -17,8 +17,8 @@ variant() { # $1 name, $2.. files to remove
     fr=$(ls "$w/frames" | wc -l)
   fi
   # first error raised during the edit run, with stack
-  timeout 180 xvfb-run -a gdb -batch -ex "set pagination off" -ex "rbreak ^ERS::Push" -ex run -ex "bt 14" -ex kill \
-    --args env SECONDTAKE_EDIT="$OPS" SECONDTAKE_OUT=/tmp/nsv-gdb.3mm "$d/3dmovie" -A "$SRC" > "$w/gdb.log" 2>&1
+  SECONDTAKE_EDIT="$OPS" SECONDTAKE_OUT=/tmp/nsv-gdb.3mm timeout 180 xvfb-run -a gdb -batch -ex "set pagination off" \
+    -ex "rbreak ^ERS::Push" -ex run -ex "bt 14" -ex kill --args "$d/3dmovie" -A "$SRC" > "$w/gdb.log" 2>&1
   local erc=$(grep -m1 -oE "ERS::Push \(this=0x[0-9a-f]+, erc=[0-9]+" "$w/gdb.log" | grep -oE "erc=[0-9]+" || echo "-")
   local where=$(grep -E "^#[1-9] " "$w/gdb.log" | grep -vE "ERS::|APP::_FGenericError|PushErc" | head -3 | sed -E 's/^#[0-9]+ +(0x[0-9a-f]+ in )?//; s/ \(.*\) at /@/; s#/home/runner/work/[^ ]*/kiro-3DMMEx/##' | tr '\n' ';')
   local generr=$(grep -m1 -oE "_FGenericError[^)]*\"[^\"]+\"" "$w/edit.log" "$w/gdb.log" | head -1)

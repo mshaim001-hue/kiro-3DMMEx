@@ -12,8 +12,11 @@ def near(p, c):
     return all(abs(a - b) <= TOL for a, b in zip(p, c))
 out = Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True); rows = []
 for shot in sorted(Path(sys.argv[1]).glob("*.xwd")):
-    probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(shot)],
-                                      capture_output=True, text=True).stdout)["streams"][0]
+    streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(shot)],
+                                        capture_output=True, text=True).stdout or "{}").get("streams")
+    if not streams:  # truncated capture while the app was exiting
+        rows.append({"shot": shot.name, "unreadable": True}); continue
+    probe = streams[0]
     w, h = probe["width"], probe["height"]
     raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(shot), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True).stdout

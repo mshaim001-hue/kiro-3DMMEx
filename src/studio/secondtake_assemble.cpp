@@ -1,5 +1,6 @@
 /* Second Take: assemble a multi-shot movie and its content from a line-based spec (headless mode).
    SECONDTAKE_ASSEMBLE=<spec file>. The spec is generated from a validated shot plan (secondtake/assemble.py).
+   Paths in bkgd/cutout lines must not contain spaces; content/movie paths may.
 
    content <path.3cn>                                   start a content file (written on the next "movie")
    bkgd <cno hex> <bmp> <name...>                       544x306 top-down 8-bit BMP in the engine palette
@@ -326,6 +327,17 @@ static bool _FLine(ASM &a, const std::string &line, int lineno)
     if (v.empty() || v[0][0] == '#')
         return true;
     const std::string &op = v[0];
+    // "content" and "movie" take the rest of the line as a path (it may contain spaces)
+    std::string rest;
+    if (op == "content" || op == "movie")
+    {
+        size_t at = head.find(op) + op.size();
+        while (at < head.size() && (head[at] == ' ' || head[at] == '\t'))
+            at++;
+        rest = head.substr(at);
+        v.resize(2);
+        v[1] = rest;
+    }
     auto num = [&](size_t i) { return i < v.size() ? atof(v[i].c_str()) : 0.0; };
     auto hex = [&](size_t i) { return (CNO)strtoul(i < v.size() ? v[i].c_str() : "0", nullptr, 16); };
     if (op == "content" && v.size() == 2)

@@ -10,6 +10,9 @@ on:
       zip_sha256:
         description: "sha256 of the ZIP downloaded from the public URL"
         required: true
+      artifact:
+        description: "artifact holding the ZIP (public-run, image-ubuntu-24.04, ...)"
+        default: public-run
 permissions:
   contents: read
   actions: read
@@ -24,7 +27,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: public-run
+          name: ${{ inputs.artifact }}
           path: public-run
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
@@ -39,7 +42,7 @@ jobs:
           cmake --preset sdl-relwithdebinfo > /dev/null && cmake --build build/sdl-relwithdebinfo --target install > /dev/null
       - name: Open the project as the README says
         run: |
-          z=$(grep -l . /dev/null; for f in $(find public-run -name second-take.zip); do [ "$(sha256sum "$f" | cut -d' ' -f1)" = "${{ inputs.zip_sha256 }}" ] && echo "$f"; done | head -1)
+          z=$(grep -l . /dev/null; for f in $(find public-run -name '*.zip'); do [ "$(sha256sum "$f" | cut -d' ' -f1)" = "${{ inputs.zip_sha256 }}" ] && echo "$f"; done | head -1)
           [ -n "$z" ] || { echo "ZIP with sha256 ${{ inputs.zip_sha256 }} not found"; exit 1; }
           echo "ZIP: $z"; mkdir -p proj && (cd proj && unzip -o "../$z")
           EXE="$PWD/upstream/dist/sdl-relwithdebinfo/3dmovie"; MK="$PWD/upstream/dist/sdl-relwithdebinfo/Microsoft Kids"

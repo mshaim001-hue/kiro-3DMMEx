@@ -23,15 +23,18 @@ printf '#!/bin/sh\nLD_PRELOAD=/tmp/filetrace.so exec "%s" "$@"\n' "$EXE" > /tmp/
 python3 - "$DIST" "$ST_TRACE_LOG" "$OUT/needed.txt" <<'PY'
 import os, sys
 dist, log, out = sys.argv[1:]
-used = {"3dmovie"}
+opened, checked = {"3dmovie"}, set()
 for line in open(log, errors="replace"):
-    p = os.path.normpath(line.rstrip("\n"))
+    kind, _, p = line.rstrip("\n").partition(" ")
+    p = os.path.normpath(p)
     if p.startswith(dist + "/") and os.path.isfile(p):
-        used.add(os.path.relpath(p, dist))
-open(out, "w").write("\n".join(sorted(used)) + "\n")
+        rel = os.path.relpath(p, dist)
+        (opened if kind in ("open", "open64", "openat", "fopen", "fopen64") else checked).add(rel)
+open(out, "w").write("\n".join(sorted(opened)) + "\n")
+open(out.replace("needed", "checked-only"), "w").write("\n".join(sorted(checked - opened)) + "\n")
 PY
 mkdir -p "$OUT/dist"
 (cd "$DIST" && while IFS= read -r f; do mkdir -p "$OUT/dist/$(dirname "$f")"; cp -p "$f" "$OUT/dist/$f"; done < "$OUT/needed.txt")
-echo "== engine files used by the full pipeline ($(wc -l < "$OUT/needed.txt")):"; (cd "$OUT/dist" && find . -type f -printf '%s\t%p\n' | sort -k2)
+echo "== engine files opened by the full pipeline ($(wc -l < "$OUT/needed.txt")); stat/access only, not copied: $(wc -l < "$OUT/checked-only.txt")"; (cd "$OUT/dist" && find . -type f -printf '%s\t%p\n' | sort -k2)
 echo "== all installed files: $(find "$DIST" -type f | wc -l), $(du -sh "$DIST" | cut -f1); kept: $(du -sh "$OUT/dist" | cut -f1)"
 ldd "$EXE" | awk '{print $1}' | sort > "$OUT/libs.txt"

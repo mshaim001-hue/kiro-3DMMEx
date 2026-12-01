@@ -27,14 +27,17 @@ jobs:
           echo "image build seconds: $(( $(date +%s) - t0 ))" | tee timings.txt
           grep -E "secondtake:|== engine files|^#[0-9]+ [0-9.]+ +[0-9]+	\./|== all installed|erc=|Assert|font" build.log | sed -E 's/^#[0-9]+ [0-9.]+ //' | head -80
           docker image ls secondtake --format 'image size: {{.Size}}' | tee -a timings.txt
-          docker run --rm secondtake cat /opt/st/needed.txt > needed.txt; docker run --rm secondtake cat /opt/st/libs.txt > libs.txt
+          docker run --rm secondtake cat /opt/st/needed.txt > needed.txt; docker run --rm secondtake cat /opt/st/checked-only.txt > checked-only.txt
+          docker run --rm secondtake cat /opt/st/libs.txt > libs.txt
+          echo "== opened ($(wc -l < needed.txt))"; cat needed.txt; echo "== checked only ($(wc -l < checked-only.txt))"; cat checked-only.txt
       - name: Cold start
         run: |
           t0=$(date +%s.%N)
           docker run -d --name st -p 8080:7860 secondtake
-          for i in $(seq 1 300); do curl -sf localhost:8080/api/scene > scene.json && break; sleep 1; done
-          echo "cold start to first /api/scene: $(python3 -c "import time;print(round(time.time()-$t0,1))") s" | tee -a timings.txt
-          docker logs st 2>&1 | tail -5
+          ok=0; for i in $(seq 1 900); do curl -sf localhost:8080/api/scene > scene.json && { ok=1; break; }; docker ps -q -f name=st | grep -q . || break; sleep 1; done
+          echo "cold start to first /api/scene: $(python3 -c "import time;print(round(time.time()-$t0,1))") s (ready=$ok)" | tee -a timings.txt
+          docker logs st 2>&1 | grep -vE "ALSA|jack|Jack|Cannot connect" | tail -15
+          [ $ok = 1 ]
       - name: Public URL
         run: |
           curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
@@ -66,7 +69,7 @@ jobs:
           docker cp st:/tmp/st-work public-run/work || true
           docker logs st > public-run/server.log 2>&1 || true
           find public-run/work -name second-take.zip -exec sha256sum {} \; | tee public-run/zips.sha256
-          cp needed.txt libs.txt timings.txt build.log public-run/ || true
+          cp needed.txt checked-only.txt libs.txt timings.txt build.log public-run/ || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -76,6 +79,7 @@ jobs:
             public-run/zips.sha256
             public-run/server.log
             public-run/needed.txt
+            public-run/checked-only.txt
             public-run/libs.txt
             public-run/timings.txt
             public-run/build.log

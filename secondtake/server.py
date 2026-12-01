@@ -85,7 +85,8 @@ def _render(ops: list[str], outdir: Path, job: dict | None = None) -> dict:
     log = "\n".join(l for l in lines if l.startswith(("secondtake", "source sha256", "frames=")) or "Assert" in l
                     or "SOURCE" in l)
     if p.returncode != 0:
-        raise RuntimeError(f"движок завершился с кодом {p.returncode}\n{log[-2000:]}")
+        tail = "\n".join(l for l in lines[-15:] if "ALSA" not in l and "jack" not in l.lower())
+        raise RuntimeError(f"движок завершился с кодом {p.returncode}\n{log[-1500:]}\n{tail}")
     m = re.search(r"frames=(\d+)", log)
     return {"seconds": round(time.time() - t0, 1), "frames": int(m.group(1)) if m else None}
 

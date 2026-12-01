@@ -17,12 +17,18 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends libsdl2-2.0-0 libsdl2-ttf-2.0-0 \
       libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgtk-3-0t64 libfontconfig1 xvfb xauth ffmpeg \
-      python3 fonts-dejavu-core ca-certificates curl zstd && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL https://ollama.com/install.sh | sh
+      python3 fonts-dejavu-core ca-certificates curl zstd \
+      libsndfile1 libsamplerate0 libpulse0 libasound2t64 libunwind8 libdw1t64 libmp3lame0 libmpg123-0t64 \
+      libopus0 libvorbisenc2 libflac12t64 libxss1 libdecor-0-0 && rm -rf /var/lib/apt/lists/*
+# CPU-only: drop the GPU runtimes the installer adds (several GB)
+RUN curl -fsSL https://ollama.com/install.sh | sh && \
+    find / -xdev -type d \( -name 'cuda_v*' -o -name 'rocm*' -o -name 'vulkan' \) -path '*ollama*' -prune -exec rm -rf {} + ; \
+    du -sh /usr/local/lib/ollama 2>/dev/null || true
 ARG LLM_MODEL=qwen2.5:3b
 ENV SECONDTAKE_LLM_MODEL=${LLM_MODEL} OLLAMA_MODELS=/opt/ollama
 RUN (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama pull ${LLM_MODEL}
 COPY --from=build /opt/st /opt/st
+RUN if ldd /opt/st/dist/3dmovie | grep "not found"; then echo "missing shared libraries"; exit 1; fi
 WORKDIR /app
 COPY scripts/secondtake-take.sh scripts/
 COPY secondtake secondtake

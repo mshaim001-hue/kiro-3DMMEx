@@ -12,7 +12,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-static void logp(const char *p)
+static void logp2(const char *kind, const char *p)
 {
     const char *log = getenv("ST_TRACE_LOG");
     if (!log || !p)
@@ -20,9 +20,9 @@ static void logp(const char *p)
     char buf[4200];
     char cwd[4096];
     if (p[0] != '/' && getcwd(cwd, sizeof cwd))
-        snprintf(buf, sizeof buf, "%s/%s\n", cwd, p);
+        snprintf(buf, sizeof buf, "%s %s/%s\n", kind, cwd, p);
     else
-        snprintf(buf, sizeof buf, "%s\n", p);
+        snprintf(buf, sizeof buf, "%s %s\n", kind, p);
     int fd = (int)syscall(SYS_openat, AT_FDCWD, log, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0)
     {
@@ -31,6 +31,7 @@ static void logp(const char *p)
     }
 }
 
+#define logp(p) logp2(__func__, p)
 #define NEXT(name) static __typeof__(name) *real_##name; if (!real_##name) real_##name = dlsym(RTLD_NEXT, #name)
 
 int open(const char *p, int f, ...) { NEXT(open); mode_t m = 0; if (f & O_CREAT) { va_list a; va_start(a, f); m = va_arg(a, int); va_end(a); } logp(p); return real_open(p, f, m); }

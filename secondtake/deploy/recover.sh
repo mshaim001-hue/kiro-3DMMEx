@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Second Take: restore the public demo on a Mac from a fresh clone (Guest session, nothing cached).
-#   git clone https://github.com/mshaim001-hue/kiro-3DMMEx.git && cd kiro-3DMMEx && bash secondtake/deploy/recover.sh
+#   git clone https://github.com/mshaim001-hue/kiro-3DMMEx.git
+#   cd kiro-3DMMEx
+#   bash secondtake/deploy/recover.sh
+# Offline, from a USB bundle (secondtake/deploy/make-usb.sh): no registry, no build, no model download:
+#   bash /Volumes/<USB>/second-take/repo/secondtake/deploy/recover.sh --from-usb /Volumes/<USB>/second-take
+# Options: --local-only  stop after the local /healthz (no tunnel)
 #
 # 1. Docker Desktop: find it, start it if needed, wait for the daemon.
 # 2. Pull the pinned image (secondtake/deploy/image.lock), start the app on 127.0.0.1:8080 via up.sh,
@@ -12,6 +17,14 @@
 #    /healthz at the address in secondtake/deploy/public-url.txt.
 # Re-running replaces the two fixed-name containers; it never creates duplicates.
 set -uo pipefail
+USB=""; LOCAL_ONLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from-usb) USB="${2:-}"; shift 2 || { echo "--from-usb <путь>"; exit 2; } ;;
+    --local-only) LOCAL_ONLY=1; shift ;;
+    *) echo "неизвестный параметр: $1 (есть --from-usb <путь>, --local-only)"; exit 2 ;;
+  esac
+done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STATE="$HOME/.secondtake"; LOGDIR="$HOME/Library/Logs/SecondTake"
 mkdir -p "$LOGDIR"; install -d -m 700 "$STATE"
@@ -25,6 +38,12 @@ IMAGE="$(grep -vE '^\s*(#|$)' "$ROOT/secondtake/deploy/image.lock" | head -1)"
 URL="$(grep -vE '^\s*(#|$)' "$ROOT/secondtake/deploy/public-url.txt" | head -1)"
 CLOUDFLARED="$(grep -vE '^\s*(#|$)' "$ROOT/secondtake/deploy/cloudflared.lock" | head -1)"
 [ -n "$IMAGE" ] || fail "нет образа в secondtake/deploy/image.lock"
+if [ -n "$USB" ]; then
+  USB="$(cd "$USB" 2>/dev/null && pwd)" || { echo "нет каталога USB"; exit 2; }
+  [ -s "$USB/images/IMAGES.tsv" ] || { echo "в $USB нет images/IMAGES.tsv (подготовьте make-usb.sh)"; exit 2; }
+  IMAGE="$(awk -F'\t' '$1 ~ /^second-take/ {print $2}' "$USB/images/IMAGES.tsv")"
+  CLOUDFLARED="$(awk -F'\t' '$1 ~ /^cloudflared/ {print $2}' "$USB/images/IMAGES.tsv")"
+fi
 
 # --- 1. Docker -------------------------------------------------------------------------------------------
 step "Docker"
@@ -47,7 +66,21 @@ command -v caffeinate >/dev/null && { pgrep -fx "caffeinate -dims" >/dev/null ||
 
 # --- 2. Image and app ------------------------------------------------------------------------------------
 step "образ $IMAGE"
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+if [ -n "$USB" ]; then
+  # offline: load from the bundle; never pull, never build
+  while IFS=$'\t' read -r stem ref id; do
+    have="$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)"
+    if [ "$have" = "$id" ]; then step "$ref уже загружен"; continue; fi
+    step "проверяю контрольные суммы $stem"
+    (cd "$USB/images" && grep " $stem.tar.part" SHA256SUMS | shasum -a 256 -c --quiet -) || fail "архив $stem повреждён"
+    step "docker load $stem"
+    cat "$USB/images/$stem.tar.part"* | docker load -q >/dev/null || fail "docker load $stem"
+    have="$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)"
+    [ "$have" = "$id" ] || fail "после загрузки $ref имеет id $have, ожидался $id"
+    step "загружен $ref ($id)"
+  done < "$USB/images/IMAGES.tsv"
+  export SECONDTAKE_PULL=never
+elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   if ! docker pull -q "$IMAGE" >/dev/null 2>"$STATE/pull.err"; then
     if grep -qiE "denied|unauthorized|authentication" "$STATE/pull.err"; then
       echo "Образ приватный. Нужен GitHub-токен с правом read:packages (https://github.com/settings/tokens)."
@@ -72,9 +105,18 @@ else
   SECONDTAKE_IMAGE="$IMAGE" bash "$ROOT/secondtake/deploy/up.sh" 8080 || fail "приложение не поднялось (docker logs secondtake)"
 fi
 step "локально: $(curl -fsS http://127.0.0.1:8080/healthz)"
+if [ "$LOCAL_ONLY" = 1 ]; then
+  step "--local-only: туннель не запускаю"; echo "Время: $(( $(date +%s) - T0 )) с; лог: $LOG"; exit 0
+fi
 
 # --- 3. Tunnel token -------------------------------------------------------------------------------------
 TOKFILE="${SECONDTAKE_TOKEN_FILE:-$STATE/tunnel-token}"
+if [ -n "$USB" ]; then
+  case "$(cd "$(dirname "$TOKFILE")" 2>/dev/null && pwd)/" in "$USB"/*) fail "токен нельзя хранить на USB ($TOKFILE)";; esac
+fi
+if [ ! -s "$TOKFILE" ] && [ ! -t 0 ]; then
+  fail "нет токена туннеля и нет терминала для скрытого ввода; запустите скрипт в Терминале"
+fi
 if [ ! -s "$TOKFILE" ]; then
   cat <<'TXT'
 Нужен токен существующего именованного Cloudflare Tunnel:
@@ -93,7 +135,7 @@ chmod 600 "$TOKFILE"
 # --- 4. cloudflared --------------------------------------------------------------------------------------
 step "туннель"
 docker rm -f secondtake-tunnel >/dev/null 2>&1 || true
-docker run -d --name secondtake-tunnel --restart unless-stopped --network secondtake-net \
+docker run -d --pull "${SECONDTAKE_PULL:-missing}" --name secondtake-tunnel --restart unless-stopped --network secondtake-net \
   -v "$TOKFILE:/etc/secondtake/tunnel-token:ro" "$CLOUDFLARED" \
   tunnel --no-autoupdate run --token-file /etc/secondtake/tunnel-token >/dev/null || fail "cloudflared не запустился"
 for i in $(seq 1 60); do docker logs secondtake-tunnel 2>&1 | grep -q "Registered tunnel connection" && break; sleep 2; done

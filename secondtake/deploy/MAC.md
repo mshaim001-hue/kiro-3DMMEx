@@ -1,16 +1,50 @@
 # Second Take на Mac (в том числе гостевая сессия)
 
-## Восстановление (каждая новая сессия или запасной Mac)
+## Восстановление из сети (новая сессия или запасной Mac)
 
-    git clone https://github.com/mshaim001-hue/kiro-3DMMEx.git
-    cd kiro-3DMMEx
-    bash secondtake/deploy/recover.sh
+Каждая команда — на своей строке:
 
-Скрипт запускает Docker Desktop, скачивает закреплённый образ (`image.lock`), поднимает приложение на
-`127.0.0.1:8080`, ждёт готовности модели, спрашивает токен туннеля (ввод скрыт) и запускает cloudflared.
-В конце проверяет публичный `/healthz` по адресу из `public-url.txt`. Повторный запуск безопасен.
+```bash
+git clone https://github.com/mshaim001-hue/kiro-3DMMEx.git
+```
 
-Логи: `~/Library/Logs/SecondTake/recover-*.log`, `docker logs secondtake`, `docker logs secondtake-tunnel`.
+```bash
+cd kiro-3DMMEx
+```
+
+```bash
+bash secondtake/deploy/recover.sh
+```
+
+Скрипт запускает Docker Desktop, скачивает закреплённый образ (`image.lock`; пакет GHCR приватный — скрипт
+спросит GitHub-токен с правом `read:packages`, ввод скрыт), поднимает приложение на `127.0.0.1:8080`, ждёт
+готовности модели, спрашивает токен туннеля (ввод скрыт) и запускает cloudflared. В конце проверяет публичный
+`/healthz` по адресу из `public-url.txt`. Повторный запуск безопасен.
+
+## Восстановление с USB (без GHCR, без сборки, без скачивания модели)
+
+Флешку готовят заранее на машине с доступом к репозиторию (архивы собирает workflow `usb-bundle`):
+
+```bash
+bash secondtake/deploy/make-usb.sh ~/SecondTake-USB <id прогона usb-bundle>
+```
+
+```bash
+cp -R ~/SecondTake-USB/second-take /Volumes/USB/
+```
+
+На Mac (замените USB на имя флешки):
+
+```bash
+bash /Volumes/USB/second-take/repo/secondtake/deploy/recover.sh --from-usb /Volumes/USB/second-take
+```
+
+Скрипт сверяет SHA-256 частей, выполняет `docker load`, запускает образы с `--pull never`, проверяет
+`http://127.0.0.1:8080/healthz`, затем спрашивает токен туннеля (ввод скрыт) и проверяет HTTPS.
+Токен на флешку не записывается. Только локальная проверка: добавьте `--local-only`.
+
+## Логи
+`~/Library/Logs/SecondTake/recover-*.log`, `docker logs secondtake`, `docker logs secondtake-tunnel`.
 Токен хранится только в `~/.secondtake/tunnel-token` (права 600) и исчезает вместе с гостевой сессией.
 
 Где взять токен туннеля: Cloudflare dashboard → Zero Trust → Networks → Tunnels → туннель Second Take →
@@ -25,5 +59,6 @@ Configure → «Install and run connector», строка после `--token`. 
 3. Сон. Гостевая сессия может держать Mac бодрым (`caffeinate`), пока она открыта. Если гость выходит,
    сессия и всё скачанное удаляются, демо останавливается. Для двух месяцев работы нужен вход в систему без
    выхода и питание от сети; надёжнее — обычная (не гостевая) учётная запись.
-4. Сеть: исходящий HTTPS к ghcr.io, registry-1.docker.io, *.cloudflare.com, *.argotunnel.com.
-5. Место: около 12 ГБ в домашнем каталоге гостя (образ, ВМ Docker).
+4. Сеть: для туннеля — исходящий HTTPS к *.cloudflare.com, *.argotunnel.com (и порт 7844). Для
+   восстановления из сети ещё ghcr.io и registry-1.docker.io.
+5. Место: около 12 ГБ в домашнем каталоге гостя (ВМ Docker и образ); флешка — от 8 ГБ.

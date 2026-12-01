@@ -6,9 +6,25 @@
 
 ASSERTNAME
 
+// Same as BWLD::FWriteBmp (debug-only) but available in release builds.
+static bool _FWriteFrame(PMVIE pmvie, PFNI pfni)
+{
+    PGPT pgpt = pmvie->Pbwld()->PgptWorkingInspect();
+    PGL pglclr = GPT::PglclrGetPalette();
+    RC rc;
+    bool fOk = false;
+    if (pgpt != pvNil && pglclr != pvNil)
+    {
+        uint8_t *prgb = pgpt->PrgbLockPixels(&rc);
+        fOk = FWriteBitmap(pfni, prgb, pglclr, rc.Dxp(), rc.Dyp());
+        pgpt->Unlock();
+    }
+    ReleasePpo(&pglclr);
+    return fOk;
+}
+
 static bool _FRenderFrames(PMVIE pmvie)
 {
-#ifdef DEBUG
     int32_t ifrm = 0;
     for (int32_t iscen = 0; iscen < pmvie->Cscen(); iscen++)
     {
@@ -25,16 +41,12 @@ static bool _FRenderFrames(PMVIE pmvie)
             STN stn;
             FNI fni;
             if (!stn.FFormatSz(PszLit("cel%04d.dib"), ifrm++) || !fni.FBuildFromPath(&stn) ||
-                !pmvie->Pbwld()->FWriteBmp(&fni))
+                !_FWriteFrame(pmvie, &fni))
                 return false;
         }
     }
     fprintf(stderr, "secondtake: headless rendered %d frames\n", (int)ifrm);
     return true;
-#else
-    fprintf(stderr, "secondtake: frame dump needs a debug build\n");
-    return false;
-#endif
 }
 
 int32_t SecondTakeHeadless(FNI *pfniDoc)

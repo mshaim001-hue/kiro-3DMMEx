@@ -15,11 +15,11 @@ jobs:
           sudo apt-get update > /dev/null
           sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev libgstreamer1.0-dev \
             libgstreamer-plugins-base1.0-dev libgtk-3-dev libfontconfig-dev xvfb gdb ffmpeg fonts-dejavu-core > /dev/null
-          cmake --preset sdl-debug > /dev/null && cmake --build build/sdl-debug --target install 2>&1 | grep -E "error|warning: unused" | head -20
-          test -x dist/sdl-debug/3dmovie
+          cmake --preset sdl-relwithdebinfo > /dev/null && cmake --build build/sdl-relwithdebinfo --target install 2>&1 | grep -E "error|warning: unused" | head -20
+          test -x dist/sdl-relwithdebinfo/3dmovie
       - name: Milestone
         run: |
-          D="$PWD/dist/sdl-debug"; E="$D/3dmovie"; mkdir -p "$D/Microsoft Kids/EXPANSIONS" out ~/.config
+          D="$PWD/dist/sdl-relwithdebinfo"; E="$D/3dmovie"; mkdir -p "$D/Microsoft Kids/EXPANSIONS" out ~/.config
           export SECONDTAKE_HEADLESS=1 SECONDTAKE_FONT_FALLBACK=1 SECONDTAKE_ASM_TRACE=1
           set +e
           run() { timeout 120 xvfb-run -a "$@" > /tmp/run.log 2>&1; rc=$?; grep -aE "secondtake|Assert|erc=|rror" /tmp/run.log | grep -v ALSA | tail -20; echo "  -> exit $rc"; [ $rc = 0 ] || tail -8 /tmp/run.log | grep -vE "ALSA|jack"; return $rc; }

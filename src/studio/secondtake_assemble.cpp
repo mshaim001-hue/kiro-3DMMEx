@@ -544,11 +544,25 @@ void SecondTakeDrawText(PMVIE pmvie)
     if (pscen == pvNil || pgpt == pvNil)
         return;
     GNV gnv(pgpt);
+    bool fTrace = getenv("SECONDTAKE_ASM_TRACE") != pvNil;
+    RC rcBuf;
+    uint8_t *prgbBefore = pvNil;
+    int32_t cbBuf = 0;
+    if (fTrace)
+    {
+        uint8_t *prgb = pgpt->PrgbLockPixels(&rcBuf);
+        cbBuf = rcBuf.Dxp() * rcBuf.Dyp();
+        if (FAllocPv((void **)&prgbBefore, cbBuf, fmemNil, mprNormal))
+            CopyPb(prgb, prgbBefore, cbBuf);
+        pgpt->Unlock();
+    }
+    int32_t cVisible = 0;
     for (int32_t itbox = 0; itbox < pscen->Ctbox(); itbox++)
     {
         PTBOX ptbox = pscen->PtboxFromItbox(itbox);
         if (ptbox == pvNil || !ptbox->FIsVisible())
             continue;
+        cVisible++;
         RC rc;
         ptbox->GetRcInspect(&rc);
         CHP chp;
@@ -586,5 +600,16 @@ void SecondTakeDrawText(PMVIE pmvie)
             }
             i = eol + 1;
         }
+    }
+    if (fTrace && prgbBefore != pvNil)
+    {
+        uint8_t *prgb = pgpt->PrgbLockPixels(&rcBuf);
+        int32_t cChanged = 0;
+        for (int32_t i = 0; i < cbBuf; i++)
+            cChanged += prgb[i] != prgbBefore[i];
+        pgpt->Unlock();
+        FreePpv((void **)&prgbBefore);
+        fprintf(stderr, "secondtake: overlay frame %d: %d of %d boxes visible, %d px changed\n", (int)pscen->Nfrm(),
+                (int)cVisible, (int)pscen->Ctbox(), (int)cChanged);
     }
 }

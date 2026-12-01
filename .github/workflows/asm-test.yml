@@ -30,9 +30,10 @@ jobs:
             SECONDTAKE_ASSEMBLE=out/w/spec.txt xvfb-run -a timeout -s INT 40 gdb -batch -ex run -ex "bt 20" --args "$E" -A /tmp/none.3mm 2>&1 \
               | grep -aE "^#[0-9]+|signal|secondtake" | sed -E 's/ \([^)]*\) at / at /; s#/home/runner/work/kiro-3DMMEx/kiro-3DMMEx/##' | head -24
           fi
-          SECONDTAKE_DUMP_EVENTS="$PWD/out/events.txt" run "$E" -A "$PWD/out/w/test.3mm"; echo "reopen exit=$?"
+          SECONDTAKE_DUMP_EVENTS="$PWD/out/events.txt" SECONDTAKE_TRACK=0:0 run "$E" -A "$PWD/out/w/test.3mm"; echo "reopen exit=$?"
+          grep "^pos" out/events.txt | tr '\n' ' '; echo
           grep -E "^scene|^tbox|^actor|aet 2 " out/events.txt
-          mkdir -p out/frames && (cd out/frames && SECONDTAKE_DUMP_FRAMES=1 timeout 120 xvfb-run -a "$E" -A "$PWD/../w/test.3mm" 2>&1 | grep -a secondtake)
+          mkdir -p out/frames && (cd out/frames && SECONDTAKE_DUMP_FRAMES=1 timeout 120 xvfb-run -a "$E" -A "$PWD/../w/test.3mm" 2>&1 | grep -aE "secondtake|rror")
           ls out/frames | wc -l
           python3 scripts/cutout-caption-test.py --check out/palette.txt out/frames out/events.txt || exit 1
       - name: Frames as PNG

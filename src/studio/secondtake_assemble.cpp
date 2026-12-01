@@ -520,6 +520,8 @@ bool SecondTakeAssemble(PMCC pmcc, const char *pszSpec)
         std::string line(sz);
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
             line.pop_back();
+        if (getenv("SECONDTAKE_ASM_TRACE") != pvNil)
+            fprintf(stderr, "secondtake: asm %d: %s\n", lineno, line.substr(0, 60).c_str());
         fOk = _FLine(a, line, lineno);
         if (!fOk)
             fprintf(stderr, "secondtake: assemble failed at line %d: %s\n", lineno, line.c_str());

@@ -20,7 +20,7 @@ jobs:
       - name: Milestone
         run: |
           D="$PWD/dist/sdl-debug"; E="$D/3dmovie"; mkdir -p "$D/Microsoft Kids/EXPANSIONS" out ~/.config
-          export SECONDTAKE_HEADLESS=1 SECONDTAKE_FONT_FALLBACK=1
+          export SECONDTAKE_HEADLESS=1 SECONDTAKE_FONT_FALLBACK=1 SECONDTAKE_ASM_TRACE=1
           set +e
           run() { timeout 120 xvfb-run -a "$@" > /tmp/run.log 2>&1; rc=$?; grep -aE "secondtake|Assert|erc=|rror" /tmp/run.log | grep -v ALSA | tail -20; echo "  -> exit $rc"; [ $rc = 0 ] || tail -8 /tmp/run.log | grep -vE "ALSA|jack"; return $rc; }
           SECONDTAKE_DUMP_PALETTE=out/palette.txt run "$E" -A /tmp/none.3mm; wc -l out/palette.txt

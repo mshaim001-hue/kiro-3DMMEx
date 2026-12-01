@@ -441,7 +441,9 @@ static bool _FLine(ASM &a, const std::string &line, int lineno)
     {
         if (!_FGotoA(a, (int32_t)num(1)))
             return false;
-        return a.pactr->FSetCostumeCore(0, pvNil, (int32_t)num(2), tYes);
+        TAG tagNone; // FSetCostumeCore copies *ptag even for custom materials (actor.cpp)
+        ClearPb(&tagNone, SIZEOF(tagNone));
+        return a.pactr->FSetCostumeCore(0, &tagNone, (int32_t)num(2), tYes);
     }
     if (op == "exit" && v.size() == 2 && a.pactr != pvNil)
         return _FGotoA(a, (int32_t)num(1)) && a.pactr->FRemFromStageCore();

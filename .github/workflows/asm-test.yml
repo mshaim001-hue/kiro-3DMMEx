@@ -25,7 +25,11 @@ jobs:
           run() { timeout 120 xvfb-run -a "$@" > /tmp/run.log 2>&1; rc=$?; grep -aE "secondtake|Assert|erc=|rror" /tmp/run.log | grep -v ALSA | tail -20; echo "  -> exit $rc"; [ $rc = 0 ] || tail -8 /tmp/run.log | grep -vE "ALSA|jack"; return $rc; }
           SECONDTAKE_DUMP_PALETTE=out/palette.txt run "$E" -A /tmp/none.3mm; wc -l out/palette.txt
           python3 scripts/cutout-caption-test.py out/palette.txt out/w "$D/Microsoft Kids/EXPANSIONS/secondtake.3cn"
-          SECONDTAKE_ASSEMBLE=out/w/spec.txt run "$E" -A /tmp/none.3mm; echo "assemble exit=$?"
+          SECONDTAKE_ASSEMBLE=out/w/spec.txt run "$E" -A /tmp/none.3mm; rc=$?; echo "assemble exit=$rc"
+          if [ $rc != 0 ]; then
+            SECONDTAKE_ASSEMBLE=out/w/spec.txt timeout 180 xvfb-run -a gdb -batch -ex run -ex "bt 16" --args "$E" -A /tmp/none.3mm 2>&1 \
+              | grep -aE "^#[0-9]+|signal|secondtake" | sed -E 's/ \([^)]*\) at / at /; s#/home/runner/work/kiro-3DMMEx/kiro-3DMMEx/##' | head -24
+          fi
           SECONDTAKE_DUMP_EVENTS="$PWD/out/events.txt" run "$E" -A "$PWD/out/w/test.3mm"; echo "reopen exit=$?"
           grep -E "^scene|^tbox|^actor|aet 2 " out/events.txt
           mkdir -p out/frames && (cd out/frames && SECONDTAKE_DUMP_FRAMES=1 timeout 120 xvfb-run -a "$E" -A "$PWD/../w/test.3mm" 2>&1 | grep -a secondtake)

@@ -356,7 +356,9 @@ static bool _FLine(ASM &a, const std::string &line, int lineno)
     if (op == "cutout" && v.size() >= 5 && a.pcfl != pvNil)
     {
         std::vector<std::string> poses(v.begin() + 4, v.end());
-        return _FCutout(a.pcfl, hex(1), num(2), num(3), poses, tail.empty() ? "Cut-out" : tail);
+        size_t t0 = tail.find_first_not_of(" \t");
+        std::string name = (t0 == std::string::npos) ? "Cut-out" : tail.substr(t0);
+        return _FCutout(a.pcfl, hex(1), num(2), num(3), poses, name);
     }
     if (op == "movie" && v.size() == 2)
     {

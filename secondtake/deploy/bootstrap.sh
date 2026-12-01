@@ -6,6 +6,7 @@ DIST="$(realpath "$1")"; OUT="$2"; mkdir -p "$OUT"
 HERE="$(dirname "$(realpath "$0")")"
 EXE="$DIST/3dmovie"; CDIR="$DIST/Microsoft Kids/EXPANSIONS"; mkdir -p "$CDIR"
 export SECONDTAKE_FONT_FALLBACK=1 HOME=/tmp
+mkdir -p "$HOME/.config"  # 3DMMEx creates ~/.config/3DMMEx without parents (kauai/src/fniposix.cpp:563)
 BOOT=/tmp/secondtake-boot-does-not-exist.3mm   # -A with a missing file opens a blank movie
 gcc -shared -fPIC -O2 -o /tmp/filetrace.so "$HERE/filetrace.c" -ldl
 export ST_TRACE_LOG=/tmp/st-files.log; rm -f "$ST_TRACE_LOG"

@@ -26,8 +26,14 @@ RUN curl -fsSL https://ollama.com/install.sh | sh && \
     du -sh /usr/local/lib/ollama 2>/dev/null || true
 ARG LLM_MODEL=qwen2.5:3b
 ENV SECONDTAKE_LLM_MODEL=${LLM_MODEL} OLLAMA_MODELS=/opt/ollama
-RUN (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama pull ${LLM_MODEL}
+RUN (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama pull ${LLM_MODEL} && mkdir -p /licenses && \
+    ollama show --license ${LLM_MODEL} > /licenses/model-${LLM_MODEL}-LICENSE.txt && \
+    curl -fsSL https://raw.githubusercontent.com/ollama/ollama/main/LICENSE -o /licenses/ollama-LICENSE.txt
 COPY --from=build /opt/st /opt/st
+COPY LICENSE /licenses/3DMMEx-LICENSE.txt
+COPY THIRD_PARTY_LICENSES.txt /licenses/3DMMEx-THIRD_PARTY_LICENSES.txt
+LABEL org.opencontainers.image.source=https://github.com/mshaim001-hue/kiro-3DMMEx \
+      org.opencontainers.image.description="Second Take demo (3DMMEx engine + local LLM)"
 RUN if ldd /opt/st/dist/3dmovie | grep "not found"; then echo "missing shared libraries"; exit 1; fi
 WORKDIR /app
 COPY scripts/secondtake-take.sh scripts/

@@ -55,3 +55,10 @@ def test_demo_ops_match_verified_takes():
         ["move:0:0:2:-1:0:0:-4", "wait:0:0:13:9"]
     assert plan_report(EditParams(actor="куб", behind="колонна", pause_s=Decimal("2.25")), M).ops == \
         ["move:0:0:2:-1:0:0:-4", "wait:0:0:13:14"]
+
+
+def test_stated_number_ignored_by_model_is_refused():
+    with pytest.raises(nlu.Unsupported) as e:
+        nlu.parse("пройди за колонной и замри на полторы секунды", CFG,
+                  llm=fake({"supported": True, "actor": "куб", "behind": "колонна"}))
+    assert "1,5" in e.value.reason

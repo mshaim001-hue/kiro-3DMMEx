@@ -110,6 +110,14 @@ def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[EditParams, dict]:
             dropped.append(f"{k}={v}")
             raw[k] = None
     raw["_dropped_unstated_numbers"] = dropped
+    # Reverse grounding: a number stated in the note must end up in some field; otherwise part of the note was
+    # silently ignored (e.g. a pause dropped) and the edit is refused instead of applying half of it.
+    used = {_dec(raw.get(k)) for k in NUMERIC} - {None}
+    unused = sorted(stated - used)
+    if unused:
+        raise Unsupported("не удалось однозначно понять часть команды с числом "
+                          + ", ".join(str(u).replace(".", ",") for u in unused)
+                          + "; сформулируйте, например: «замри за колонной на 2,25 секунды»", raw)
     actor = canonical(raw.get("actor"), cfg, "actors") or cfg["actors"][0]["name"]
     params = EditParams(
         actor=actor,

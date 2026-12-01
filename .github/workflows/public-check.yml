@@ -22,7 +22,8 @@ jobs:
       - name: Clean image build
         run: |
           t0=$(date +%s)
-          DOCKER_BUILDKIT=1 docker build --progress=plain -f secondtake/deploy/Dockerfile -t secondtake . > build.log 2>&1 || { tail -80 build.log; exit 1; }
+          DOCKER_BUILDKIT=1 docker build --progress=plain -f secondtake/deploy/Dockerfile -t secondtake . > build.log 2>&1 \
+            || { grep -E "bootstrap|secondtake|exit|rror|Assert|font" build.log | grep -vE "ALSA|jack|Jack" | tail -80; exit 1; }
           echo "image build seconds: $(( $(date +%s) - t0 ))" | tee timings.txt
           grep -E "secondtake:|== engine files|^#[0-9]+ [0-9.]+ +[0-9]+	\./|== all installed|erc=|Assert|font" build.log | sed -E 's/^#[0-9]+ [0-9.]+ //' | head -80
           docker image ls secondtake --format 'image size: {{.Size}}' | tee -a timings.txt

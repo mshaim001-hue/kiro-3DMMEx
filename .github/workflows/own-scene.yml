@@ -1,6 +1,6 @@
 name: own-scene
 # Builds our own procedural content (src/studio/secondtake_content.cpp), creates movies from it and renders them.
-# Renders of own content are uploaded publicly. The jog calibration step prints numbers only.
+# Renders of own content are uploaded publicly.
 on:
   workflow_dispatch:
     inputs:

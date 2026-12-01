@@ -7,7 +7,7 @@ FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends g++ cmake ninja-build git ca-certificates \
       libsdl2-dev libsdl2-ttf-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
-      libfontconfig-dev xvfb xauth strace fonts-dejavu-core ffmpeg python3 && rm -rf /var/lib/apt/lists/*
+      libfontconfig-dev xvfb xauth fonts-dejavu-core ffmpeg python3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY . .
 RUN cmake --preset sdl-debug && cmake --build build/sdl-debug --target install

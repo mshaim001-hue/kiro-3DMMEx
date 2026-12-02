@@ -21,33 +21,19 @@ if [ -z "$ZIP" ]; then
 fi
 unzip -q -o "$ZIP" -d "$B/images"
 (cd "$B/images" && shasum -a 256 -c --quiet SHA256SUMS) && echo "checksums OK"
-# model for the host Ollama (Metal): manifest + blobs of the model pinned in the Dockerfile
-MODEL="$(grep -oE 'qwen[0-9.]+:[0-9a-z.]+' "$ROOT/secondtake/deploy/Dockerfile" | head -1)"
-SRC="${OLLAMA_MODELS:-$HOME/.ollama/models}"; MREL="manifests/registry.ollama.ai/library/${MODEL%%:*}/${MODEL##*:}"
-[ -s "$SRC/$MREL" ] || ollama pull "$MODEL"
-mkdir -p "$B/ollama-models/$(dirname "$MREL")" "$B/ollama-models/blobs"; cp "$SRC/$MREL" "$B/ollama-models/$MREL"
-for d in $(python3 -c "import json,sys;m=json.load(open(sys.argv[1]));print(' '.join(l['digest'] for l in [m['config']]+m['layers']))" "$SRC/$MREL"); do
-  f="$SRC/blobs/${d/:/-}"
-  if [ "$(stat -f %z "$f" 2>/dev/null || stat -c %s "$f")" -gt 1992294400 ]; then   # FAT32: < 4 GB per file
-    split -b 1900m -d -a 2 "$f" "$B/ollama-models/blobs/${d/:/-}.part"
-  else
-    cp "$f" "$B/ollama-models/blobs/"
-  fi
-done
-echo "model $MODEL copied ($(du -sh "$B/ollama-models" | cut -f1))"
 git clone -q --no-hardlinks "$ROOT" "$B/repo"
 git -C "$B/repo" remote set-url origin https://github.com/mshaim001-hue/kiro-3DMMEx.git
 cat > "$B/README.txt" <<'TXT'
 Second Take: офлайн-восстановление на Mac (Apple Silicon)
 
 Нужно: Docker Desktop в /Applications. Сеть нужна только для публичного туннеля.
-Образы и модель загружаются с флешки, без GHCR, без сборки и без скачивания модели.
+Образы загружаются с флешки, без GHCR и без сборки. Текстовая модель — API Meta: нужен ключ MODEL_API_KEY и сеть.
 
 В Терминале (замените USB на имя флешки):
 
 bash /Volumes/USB/second-take/repo/secondtake/deploy/recover.sh --from-usb /Volumes/USB/second-take
 
-Скрипт проверит контрольные суммы, выполнит docker load, запустит приложение и проверит
+Скрипт проверит контрольные суммы, выполнит docker load, спросит ключ Meta API (ввод скрыт, хранится в ~/.secondtake/model-api-key), запустит приложение и проверит
 http://127.0.0.1:8080/healthz, затем спросит токен Cloudflare Tunnel (ввод скрыт) и проверит HTTPS.
 Токен сохраняется только в ~/.secondtake/tunnel-token на этом Mac, не на флешке.
 Только локальная проверка, без туннеля: добавьте --local-only.

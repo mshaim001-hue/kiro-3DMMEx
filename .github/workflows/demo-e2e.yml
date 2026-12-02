@@ -1,5 +1,5 @@
 name: demo-e2e
-# End-to-end: own content -> source movie -> Second Take server (real engine + local LLM via Ollama) ->
+# End-to-end: own content -> source movie -> Second Take server (real engine + Meta Model API, secret MODEL_API_KEY) ->
 # director's notes over HTTP. Only own procedural content is used, so renders are uploaded publicly.
 on:
   workflow_dispatch:
@@ -7,8 +7,6 @@ on:
       notes:
         description: "'|'-separated director's notes"
         default: "Пусть куб пройдёт за колонной и замрёт там на полторы секунды. Начало оставь как есть.|Куб, уйди за столб и постой за ним 2,25 секунды|Сделай куб красным и пусть он подпрыгнет"
-      model:
-        default: "qwen2.5:7b"
 jobs:
   e2e:
     runs-on: ubuntu-latest
@@ -26,11 +24,6 @@ jobs:
           pip install -q pytest hypothesis
       - name: Unit and property tests
         run: python3 -m pytest -q secondtake/tests
-      - name: Ollama
-        run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          (ollama serve > /tmp/ollama.log 2>&1 &) ; sleep 5
-          ollama pull "${{ inputs.model }}"
       - name: Build sdl-debug
         run: |
           cmake --preset sdl-debug
@@ -44,7 +37,7 @@ jobs:
           sha256sum out/front.3mm | tee out/front.sha256
       - name: Server and notes
         env:
-          SECONDTAKE_LLM_MODEL: ${{ inputs.model }}
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
         run: |
           export SECONDTAKE_EXE="$PWD/dist/sdl-debug/3dmovie" SECONDTAKE_SOURCE="$PWD/out/front.3mm" SECONDTAKE_CONTENT="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS/secondtake.3cn" SECONDTAKE_FONT_FALLBACK=1 SECONDTAKE_WORK="$PWD/out/work" PORT=8080
           (python3 -m secondtake.server > out/server.log 2>&1 &)

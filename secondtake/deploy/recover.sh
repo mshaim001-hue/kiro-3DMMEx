@@ -3,13 +3,17 @@
 #   git clone https://github.com/mshaim001-hue/kiro-3DMMEx.git
 #   cd kiro-3DMMEx
 #   bash secondtake/deploy/recover.sh
-# Offline, from a USB bundle (secondtake/deploy/make-usb.sh): no registry, no build, no model download:
+# Offline, from a USB bundle (secondtake/deploy/make-usb.sh): no registry, no build (the text model is the Meta API, so the
+# network is still needed for takes):
 #   bash /Volumes/<USB>/second-take/repo/secondtake/deploy/recover.sh --from-usb /Volumes/<USB>/second-take
 # Options: --local-only  stop after the local /healthz (no tunnel)
 #
 # 1. Docker Desktop: find it, start it if needed, wait for the daemon.
 # 2. Pull the pinned image (secondtake/deploy/image.lock), start the app on 127.0.0.1:8080 via up.sh,
-#    wait for /healthz (engine + Ollama model ready).
+#    wait for /healthz (engine ready + MODEL_API_KEY configured).
+#    The Meta API key comes from $MODEL_API_KEY or ~/.secondtake/model-api-key (mode 600), otherwise asked with hidden
+#    input; it is passed to the container by variable name, never printed or put on a command line.
+#    To rotate the key: docker rm -f secondtake, update the file, re-run.
 # 3. Tunnel token: read from $SECONDTAKE_TOKEN_FILE or ~/.secondtake/tunnel-token, otherwise asked with hidden
 #    input. It is written only to that file (mode 600) and passed to cloudflared as --token-file; it is never
 #    printed, put on a command line, or stored in shell history.
@@ -101,50 +105,20 @@ elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   fi
 fi
 step "образ скачан"
-# --- 2b. Host Ollama (Metal). Docker on macOS has no GPU: the image's CPU-only model needs minutes per note.
-MODEL="$(grep -oE 'qwen[0-9.]+:[0-9a-z.]+' "$ROOT/secondtake/deploy/Dockerfile" | head -1)"
-OLLAMA_BIN="$(command -v ollama || true)"; [ -z "$OLLAMA_BIN" ] && [ -x /Applications/Ollama.app/Contents/Resources/ollama ] && OLLAMA_BIN=/Applications/Ollama.app/Contents/Resources/ollama
-if [ -n "$OLLAMA_BIN" ] && [ "${SECONDTAKE_HOST_LLM:-1}" = 1 ]; then
-  export OLLAMA_HOST=127.0.0.1:11434 OLLAMA_KEEP_ALIVE=-1 OLLAMA_MODELS="$HOME/.ollama/models"   # loopback only
-  M="$OLLAMA_MODELS/manifests/registry.ollama.ai/library/${MODEL%%:*}/${MODEL##*:}"
-  if [ ! -s "$M" ]; then
-    if [ -n "$USB" ] && [ -d "$USB/ollama-models" ]; then
-      step "копирую модель $MODEL с USB"
-      UM="$USB/ollama-models/${M#$OLLAMA_MODELS/}"
-      [ -s "$UM" ] || fail "на USB нет модели $MODEL"
-      mkdir -p "$OLLAMA_MODELS/blobs"
-      for b in $(python3 -c "import json,sys;m=json.load(open(sys.argv[1]));print(' '.join(l['digest'] for l in [m['config']]+m['layers']))" "$UM"); do
-        n="${b/:/-}"; f="$OLLAMA_MODELS/blobs/$n"
-        if [ -f "$USB/ollama-models/blobs/$n" ]; then cp "$USB/ollama-models/blobs/$n" "$f.tmp"
-        else cat "$USB/ollama-models/blobs/$n.part"* > "$f.tmp"; fi   # parts: FAT32-safe split
-        [ "$(shasum -a 256 "$f.tmp" | cut -c1-64)" = "${b#sha256:}" ] || { rm -f "$f.tmp"; fail "файл модели повреждён: $n"; }
-        mv "$f.tmp" "$f"
-      done
-      mkdir -p "$(dirname "$M")"; cp "$UM" "$M"   # manifest last: the model appears only when all blobs are verified
-      step "модель проверена по SHA-256"
-    elif [ -z "$USB" ]; then
-      step "скачиваю модель $MODEL"; "$OLLAMA_BIN" pull "$MODEL" >/dev/null || fail "ollama pull $MODEL"
-    fi
-  fi
-  if [ -s "$M" ]; then
-    curl -fsS -m 3 http://127.0.0.1:11434/api/tags >/dev/null 2>&1 || (nohup "$OLLAMA_BIN" serve >> "$LOGDIR/ollama.log" 2>&1 &)
-    for i in $(seq 1 30); do curl -fsS -m 3 http://127.0.0.1:11434/api/tags >/dev/null 2>&1 && break; sleep 1; done
-    curl -fsS -m 120 http://127.0.0.1:11434/api/generate -d "{\"model\":\"$MODEL\",\"prompt\":\"ok\",\"stream\":false,\"keep_alive\":-1,\"options\":{\"num_predict\":1}}" >/dev/null \
-      || fail "Ollama на хосте не отвечает (лог: $LOGDIR/ollama.log)"
-    export SECONDTAKE_LLM_URL=http://host.docker.internal:11434
-    step "модель $MODEL загружена в Ollama хоста (Metal), слушает только 127.0.0.1"
-  else
-    step "ВНИМАНИЕ: модели $MODEL нет на хосте — использую модель внутри образа (без GPU, медленно)"
-  fi
-else
-  step "ВНИМАНИЕ: Ollama на хосте не найден — модель внутри образа (без GPU, медленно)"
+# --- 2b. Meta API key (no local LLM) ---------------------------------------------------------------------
+KEYFILE="${SECONDTAKE_KEY_FILE:-$STATE/model-api-key}"
+if [ -z "${MODEL_API_KEY:-}" ] && [ -s "$KEYFILE" ]; then MODEL_API_KEY="$(cat "$KEYFILE")"; fi
+if [ -z "${MODEL_API_KEY:-}" ]; then
+  [ -t 0 ] || fail "нет MODEL_API_KEY и нет терминала для скрытого ввода; задайте переменную или $KEYFILE"
+  read -rsp "Вставьте ключ Meta API (MODEL_API_KEY, ввод скрыт): " MODEL_API_KEY; echo
+  [ -n "$MODEL_API_KEY" ] || fail "пустой ключ"
+  ( umask 177; printf '%s' "$MODEL_API_KEY" > "$KEYFILE" )
+  step "ключ сохранён в $KEYFILE (права 600, вне репозитория)"
 fi
-want_llm="${SECONDTAKE_LLM_URL:-internal}"
+export MODEL_API_KEY
 running="$(docker inspect -f '{{.State.Running}} {{.Image}}' secondtake 2>/dev/null || true)"
-have_llm="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' secondtake 2>/dev/null | sed -n 's/^SECONDTAKE_LLM_URL=//p' | head -1)"; have_llm="${have_llm:-internal}"
-[ "$have_llm" = "http://localhost:11434" ] && have_llm=internal
 want="$(docker image inspect -f '{{.Id}}' "$IMAGE")"
-if [ "$running" = "true $want" ] && [ "$have_llm" = "$want_llm" ] && curl -fsS -m 5 http://127.0.0.1:8080/healthz 2>/dev/null | grep -q '"ready": true'; then
+if [ "$running" = "true $want" ] && curl -fsS -m 5 http://127.0.0.1:8080/healthz 2>/dev/null | grep -q '"ready": true'; then
   step "приложение уже работает с этим образом"
 else
   SECONDTAKE_IMAGE="$IMAGE" bash "$ROOT/secondtake/deploy/up.sh" 8080 || fail "приложение не поднялось (docker logs secondtake)"

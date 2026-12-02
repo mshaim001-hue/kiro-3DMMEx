@@ -25,8 +25,9 @@ or by hand:
 The image builds 3DMMEx, our own scene content (src/studio/secondtake_content.cpp) and the source movie
 and keeps only the engine files the pipeline opens (secondtake/deploy/bootstrap.sh).
 No Microsoft sample movies or scene content, no Microsoft core fonts.
-Known leftover: `deploy/Dockerfile`, `make-usb.sh` and `recover.sh` still contain the old Ollama steps
-(unused by the entrypoint; cleanup is task T4 in `.kiro/specs/script-to-film/tasks.md`).
+No Ollama or local model anywhere in the image or the deploy scripts. `deploy/recover.sh` asks for the key once
+(hidden input) and keeps it in `~/.secondtake/model-api-key` (mode 600, outside the repository).
+CI (`demo-e2e`) reads the key from the repository secret `MODEL_API_KEY`.
 
 ## Tests
     python3 -m pytest -q secondtake/tests

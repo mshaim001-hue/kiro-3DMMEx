@@ -8,10 +8,10 @@
 - [x] T6 UI: textarea под сценарий, кнопка «Снять дубль», статус итераций сохранён
 - [x] T7 Тесты: моки HTTP к Meta; `pytest -q secondtake/tests` зелёный без ключа
 ## Sprint 1 (сценарий → биты → ops; доводка Meta-провайдера)
-- [ ] S1.1 Доки: decisions/005 (muse-ember-1.0, json_schema, Ollama вон), эта секция
-- [ ] S1.2 nlu.py: устаревший docstring, дефолт `muse-ember-1.0`
-- [ ] S1.3 Провайдер: `response_format=json_schema`, `reasoning_effort="low"`, понятные ошибки в сервере (без traceback и ключа)
-- [ ] T4 Ollama вон из deploy: Dockerfile, make-usb.sh, recover.sh, README/health; сборка образа если есть Docker
+- [x] S1.1 Доки: decisions/005 (muse-ember-1.0, json_schema, Ollama вон), эта секция
+- [x] S1.2 nlu.py: устаревший docstring, дефолт `muse-ember-1.0`
+- [x] S1.3 Провайдер: `response_format=json_schema`, `reasoning_effort="low"`, понятные ошибки в сервере (без traceback и ключа)
+- [x] T4 Ollama вон из deploy: Dockerfile, make-usb.sh, recover.sh, workflows, README. Образ не собирался (на этой машине нет Docker)
 - [ ] T8 План из сценария: до 3 битов за дубль, валидация каждого бита, склейка ops в один прогон
 - [ ] S1.4 UI: подсказка про сценарий из нескольких действий, примеры на 2 бита
 - [ ] S1.5 Тесты без сети: 1 бит (регрессия), 2–3 бита, отказ при >3, unsupported, grounding чисел по всему тексту

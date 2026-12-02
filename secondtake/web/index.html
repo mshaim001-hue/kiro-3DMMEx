@@ -26,6 +26,8 @@
 <div class="muted">Сценарий или режиссёрская правка обычными словами → 3D Movie Maker (порт 3DMMEx) пересъёмает дубль в своём движке.</div>
 <div class="muted" id="camera"></div><div class="muted" id="timeout"></div>
 <form id="f"><textarea id="cmd" rows="4" maxlength="4000" aria-label="Сценарий" placeholder="Сценарий или правка. Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды"></textarea><button id="go">Снять дубль</button></form>
+<div class="muted" id="hint">Можно описать до 3 действий подряд, по порядку времени (Ctrl/⌘+Enter — снять дубль). Времена считаются от начала исходного дубля. Примеры, нажмите чтобы подставить:</div>
+<ul id="multi"><li class="ex">Куб идёт как обычно. Через 1 секунду он замирает на 1 секунду. Потом на 4 секунде пусть уйдёт за колонну.</li><li class="ex">На 1 секунде куб замирает на 1 секунду, а на 4 секунде ещё на 2 секунды.</li></ul>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="result"></div>
 <div class="takes">
@@ -36,6 +38,7 @@
 <p class="muted" id="prov"></p>
 <script>
 const $ = id => document.getElementById(id);
+function bindExamples() { document.querySelectorAll('li.ex').forEach(li => li.onclick = () => { $('cmd').value = li.textContent; $('cmd').focus(); }); }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let running = false;
 function busyPoll() {  // other visitors see that the engine is busy
@@ -49,7 +52,7 @@ fetch('/api/scene').then(r => r.json()).then(s => {
   $('prov').textContent = 'Материалы: ' + s.provenance;
   $('v0').src = s.original.mp4;
   $('ex').innerHTML = s.examples.map(e => `<li class="ex">${esc(e)}</li>`).join('');
-  document.querySelectorAll('li.ex').forEach(li => li.onclick = () => { $('cmd').value = li.textContent; });
+  bindExamples();
   busyPoll();
 });
 $('cmd').onkeydown = ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) $('f').requestSubmit(); };

@@ -46,7 +46,7 @@ jobs:
             "A-smoke-wait-then-behind": [E("куб", pause_s=D(1), pause_at_s=D(1)), E("куб", behind="колонна", behind_from_s=D(4))],
             "B-two-waits": [E("куб", pause_s=D(1), pause_at_s=D(1)), E("куб", pause_s=D(2), pause_at_s=D(4))],
             "C-three-beats": [E("куб", behind="колонна", behind_from_s=D(1), behind_to_s=D(3)),
-                              E("куб", pause_s=D(1), pause_at_s=D(4)), E("куб", pause_s=D(1), pause_at_s=D(6))],
+                              E("куб", pause_s=D(1), pause_at_s=D(4)), E("куб", pause_s=D(1), pause_at_s=D(5))],
           }
           with open("out/chains.tsv", "w") as f:
               for name, beats in chains.items():
@@ -70,6 +70,13 @@ jobs:
           done < out/chains.tsv
           sha256sum -c out/front.sha256
           exit $fail
+      - name: Diagnostic (not gating) - chain refused by the planner, run on the engine anyway
+        continue-on-error: true
+        run: |
+          # wait:..:43:6 ends at frame 49 > 45 (scene end). plan_script now refuses it; this records what the engine does.
+          SECONDTAKE_TRACK=0:0 timeout 150 scripts/secondtake-take.sh dist/sdl-debug/3dmovie out/front.3mm \
+            "move:0:0:7:19:0:0:-4;wait:0:0:25:6;wait:0:0:43:6" out/t-diag-beyond-scene > out/diag.log 2>&1
+          echo "diag exit=$? (124 = hang/timeout)"; tail -3 out/diag.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -209,7 +209,7 @@ Track = dict  # frame -> (x, y, z) or None when off stage
 def predict(track: Track, ops: list[str]) -> Track:
     """Predict the edited actor's track from the original one, for the ops above.
 
-    move:S:A:F1:F2:dx:dy:dz  -> offset added for frames in [F1, F2)
+    move:S:A:F1:F2:dx:dy:dz  -> offset added for frames in [F1, F2); F2 = -1 means until the end of the scene
     wait:S:A:F:N             -> position at F held for frames F..F+N, later frames lag by N;
                                 the scene length is fixed, so the last N route frames are cut.
     """
@@ -219,7 +219,7 @@ def predict(track: Track, ops: list[str]) -> Track:
         if kind == "move":
             _, _, f1, f2, dx, dy, dz = rest
             f1, f2, d = int(f1), int(f2), (float(dx), float(dy), float(dz))
-            out = {f: (tuple(p + q for p, q in zip(v, d)) if v is not None and f1 <= f < f2 else v)
+            out = {f: (tuple(p + q for p, q in zip(v, d)) if v is not None and f1 <= f and (f2 < 0 or f < f2) else v)
                    for f, v in out.items()}
         elif kind == "wait":
             _, _, f, n = rest
@@ -299,7 +299,15 @@ def plan_script(script: ScriptPlan, manifest: Manifest) -> Report:
                             f"этого актёра (кадр {end_of[a.name]}): действия должны идти по времени и не пересекаться")
         end_of[a.name] = max(end_of.get(a.name, 0), end)
         d = inserted.get(a.name, 0)
-        ops += [_shift(o, d) for o in rep.ops]
+        shifted = [_shift(o, d) for o in rep.ops]
+        for o in shifted:  # earlier pauses push this beat later; it must still fit into the actor's frames
+            r = o.split(":")
+            end = int(r[3]) + int(r[4]) if r[0] == "wait" else max(int(r[3]), int(r[4]))
+            if end > a.last_frame:
+                problems.append(f"действие {i}: после пауз предыдущих действий оно выходит за конец сцены "
+                                f"(кадр {end} при последнем кадре {a.last_frame}); сократите паузы или уберите действие")
+                break
+        ops += shifted
         inserted[a.name] = d + sum(int(o.split(":")[4]) for o in rep.ops if o.startswith("wait:"))
         pre = f"Действие {i}: " if len(beats) > 1 else ""
         applied += [pre + line for line in rep.applied]

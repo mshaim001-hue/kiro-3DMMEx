@@ -38,10 +38,24 @@ def test_two_beats_second_is_shifted_by_first_wait():
 
 
 def test_three_beats_move_then_two_pauses():
-    ops = ops_for("С 1 до 3 секунды куб за колонной. На 4 секунде замирает на 1 секунду, на 6 секунде ещё на 1 секунду.",
+    ops = ops_for("С 1 до 3 секунды куб за колонной. На 4 секунде замирает на 1 секунду, на 5 секунде ещё на 1 секунду.",
                   beat(behind="колонна", behind_from_s=1, behind_to_s=3),
-                  beat(pause_s=1, pause_at_s=4), beat(pause_s=1, pause_at_s=6))
-    assert ops == ["move:0:0:7:19:0:0:-4", "wait:0:0:25:6", "wait:0:0:43:6"]
+                  beat(pause_s=1, pause_at_s=4), beat(pause_s=1, pause_at_s=5))
+    assert ops == ["move:0:0:7:19:0:0:-4", "wait:0:0:25:6", "wait:0:0:37:6"]
+
+
+def test_shifted_beat_that_no_longer_fits_the_scene_is_refused():
+    # CI run 46933191017: this chain (second wait at 37 -> 43 after the shift, ending at 49 > 45) hung the engine.
+    with pytest.raises(EditError, match="выходит за конец сцены"):
+        ops_for("с 1 до 3 за колонной, на 4 с замри на 1, на 6 с замри на 1",
+                beat(behind="колонна", behind_from_s=1, behind_to_s=3),
+                beat(pause_s=1, pause_at_s=4), beat(pause_s=1, pause_at_s=6))
+
+
+def test_predict_open_ended_move():
+    track = {f: (0.0, 0.0, 2.0) for f in range(1, 46)}
+    out = predict(track, ["wait:0:0:7:6", "move:0:0:31:-1:0:0:-4"])
+    assert out[30][2] == 2.0 and out[31][2] == -2.0 and out[45][2] == -2.0
 
 
 def test_chain_matches_sequential_model_of_original_times():

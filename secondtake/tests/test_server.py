@@ -35,6 +35,7 @@ def srv(tmp_path, monkeypatch):
     server.ROOT = tmp_path
     from secondtake import nlu
     real_parse = nlu.parse
+    server.real_parse = real_parse
     fake_llm = lambda prompt: {"supported": True, "actor": "куб", "behind": "колонна", "pause_s": 2.25}
     monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real_parse("за колонной 2,25", cfg, llm=fake_llm))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
@@ -89,9 +90,8 @@ def test_timeout_kills_engine(srv, monkeypatch):
     assert post(base, "снова")[0] == 202
 def test_missing_key_is_reported_without_traceback(srv, monkeypatch):
     server, base, src = srv
-    from secondtake import nlu
     monkeypatch.delenv("MODEL_API_KEY", raising=False)
-    monkeypatch.setattr(server.nlu, "parse", nlu.parse)  # real parse -> real provider call -> MissingApiKey
+    monkeypatch.setattr(server.nlu, "parse", server.real_parse)  # real provider call -> MissingApiKey
     code, b = post(base, "куб за колонной")
     j = wait(base, b["id"])
     assert j["status"] == "ошибка"

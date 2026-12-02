@@ -93,6 +93,13 @@ def _extract_json(text: str) -> dict:
     if not isinstance(out, dict):
         raise ProviderError("модель вернула не объект JSON")
     return out
+def _api_detail(e, key: str) -> str:
+    """Short API error text (error.message), truncated, with the key redacted. Never the whole body."""
+    try:
+        msg = str(json.loads(e.read()).get("error", {}).get("message", ""))[:200]
+    except Exception:
+        return ""
+    return f": {msg.replace(key, '***')}" if msg else ""
 def _call_llm(prompt: str, timeout: float = 60) -> dict:
     key = api_key()
     if not key:
@@ -108,7 +115,8 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
     except urllib.error.HTTPError as e:
         raise ProviderError(f"Meta API: HTTP {e.code}" + {401: " (проверьте MODEL_API_KEY)", 403: " (проверьте MODEL_API_KEY)",
                                                    400: " (запрос отклонён: проверьте MUSE_MODEL и параметры)",
-                                                   429: " (лимит запросов, повторите позже)"}.get(e.code, ""))
+                                                   429: " (лимит запросов, повторите позже)"}.get(e.code, "")
+                            + _api_detail(e, key))
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise ProviderError(f"Meta API недоступен: {type(e).__name__}")
     try:

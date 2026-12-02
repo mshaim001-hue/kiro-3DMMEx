@@ -29,6 +29,11 @@ No Ollama or local model anywhere in the image or the deploy scripts. `deploy/re
 (hidden input) and keeps it in `~/.secondtake/model-api-key` (mode 600, outside the repository).
 CI (`demo-e2e`) reads the key from the repository secret `MODEL_API_KEY`.
 
+## Live check of the Meta API (optional, one request)
+    python3 scripts/secondtake-live-smoke.py        # reads MODEL_API_KEY from the environment or ./.env
+Prints status, model name and the parsed beats only. If it fails with `CERTIFICATE_VERIFY_FAILED`, your Python has no
+CA bundle (python.org builds on macOS: run "Install Certificates.command", or use Homebrew's python3). Docker is not affected.
+
 ## Tests
     python3 -m pytest -q secondtake/tests
 

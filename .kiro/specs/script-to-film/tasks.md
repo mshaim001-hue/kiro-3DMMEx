@@ -17,10 +17,10 @@
 - [x] S1.5 Тесты без сети: 1 бит (регрессия), 2–3 бита, отказ при >3, unsupported, grounding чисел по всему тексту
 - [x] T8b Живой smoke с ключом: 1 запрос, json_schema + reasoning_effort=low, 2 бита
 - [x] S1.6 CI chain-e2e: цепочки 2–3 битов на движке (run 46934224767), image-build с dummy-ключом (run 46932497927)
-- [ ] Секрет Actions `MODEL_API_KEY` есть (проверено `gh secret list`); `demo-e2e` с реальным ключом ещё не запускался
+- [x] Секрет Actions `MODEL_API_KEY` есть; `demo-e2e` с реальным ключом прошёл (см. decision 005, п. 12)
 ## Позже
 - [ ] T9 Muse Image: генерация ассетов
-- [ ] T10 Modern post: стилизация готового MP4
-- [ ] T11 Деплой Mac + туннель: скрипт и инструкция
+- [x] T10 Modern post (MVP): ffmpeg 2x/unsharp/30 fps CFR → take-modern.mp4; опционально Muse Image: 1 ключевой кадр → постер; files.modern_mp4, UI, ZIP, тесты, CI (ffprobe)
+- [~] T11 Деплой Mac + туннель: `recover.sh --build`, MAC.md чек-лист готовы; **на Mac не гонялось**; публичный URL не задан (`public-url.txt` пуст); `image.lock` указывает на старый v0.3.0 (с Ollama), нужен publish-image нового тега
 ## Вне объёма
 - T27 из `specs/second-take` (палитра) не трогаем.

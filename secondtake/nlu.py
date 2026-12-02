@@ -62,6 +62,7 @@ def _prompt(command: str, cfg: dict) -> str:
 - пауза/замереть на N секунд (pause_s = N; pause_at_s = через сколько секунд от начала, если сказано);
 - выглянуть слева/справа из-за объекта (peek = "left" | "right");
 - «начало оставь как есть» без числа не задаёт ничего.
+«Уйди за объект и замри там» — это ОДИН бит (behind и pause_s вместе), а не два.
 Все времена считай от начала исходного дубля, а не от конца предыдущего бита.
 Не больше {MAX_BEATS} битов. Если действий больше, ставь supported=false и объясни это в unsupported_reason.
 В полях actor и behind пиши основное имя из списка. Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
@@ -175,6 +176,19 @@ class Unsupported(Exception):
         self.raw = raw
 
 
+def _merge_pause_behind(beats: list) -> list:
+    """'Go behind X and wait there' is one beat. Models sometimes split it into [behind] + [pause without a time]; join them."""
+    out = []
+    for b in beats:
+        prev = out[-1] if out else None
+        only_pause = (b.get("pause_s") is not None and b.get("pause_at_s") is None and not b.get("behind")
+                      and not b.get("peek") and b.get("behind_from_s") is None and b.get("behind_to_s") is None)
+        if (prev and only_pause and prev.get("behind") and prev.get("pause_s") is None
+                and prev.get("behind_to_s") is None and (b.get("actor") in (None, prev.get("actor")))):
+            prev["pause_s"] = b["pause_s"]
+            continue
+        out.append(b)
+    return out
 def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[ScriptPlan, dict]:
     """Returns (ScriptPlan, raw model JSON). Raises Unsupported when the model flags the script as out of vocabulary,
     returns no beats, returns more than MAX_BEATS, or when a number stated in the script was not used."""
@@ -204,6 +218,7 @@ def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[ScriptPlan, dict]:
         raise Unsupported("не удалось однозначно понять часть сценария с числом "
                           + ", ".join(str(u).replace(".", ",") for u in unused)
                           + "; сформулируйте, например: «замри за колонной на 2,25 секунды»", raw)
+    beats = _merge_pause_behind(beats)
     out = []
     for beat in beats:
         actor = canonical(beat.get("actor"), cfg, "actors") or cfg["actors"][0]["name"]

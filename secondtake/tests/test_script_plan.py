@@ -119,3 +119,15 @@ def test_schema_and_prompt_describe_beats():
     assert "$ref" not in json.dumps(schema)  # recursive schemas are rejected by the API
     p = nlu._prompt("x", CFG)
     assert "beats" in p and f"Не больше {MAX_BEATS} битов" in p
+
+
+def test_split_behind_and_pause_is_merged_into_one_beat():
+    # CI run 46936475583: the model returned [behind, pause] for "уйди за столб и постой за ним 2,25 секунды"
+    ops = ops_for("Куб, уйди за столб и постой за ним 2,25 секунды",
+                  beat(behind="столб"), beat(pause_s=2.25))
+    assert ops == ["move:0:0:2:-1:0:0:-4", "wait:0:0:13:14"]
+
+
+def test_timed_pause_after_behind_is_not_merged():
+    with pytest.raises(EditError):  # open-ended 'behind' + a pause at 4 s are separate beats and overlap
+        ops_for("за колонной, а на 4 секунде замри на 1", beat(behind="колонна"), beat(pause_s=1, pause_at_s=4))

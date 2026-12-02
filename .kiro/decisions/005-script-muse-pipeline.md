@@ -27,3 +27,17 @@
     подвешивает движок (таймаут, диагностический шаг CI). `plan_script` такие цепочки отклоняет.
 11. Образ собирается в CI без Ollama (image-build, run 46932497927, amd64 и arm64, ~680 МБ, готов за ~10 с); с dummy-ключом
     `/healthz` ready, без ключа 503, а попытка дубля даёт ошибку про `MODEL_API_KEY` без traceback.
+12. demo-e2e с реальным ключом Actions (ветка feat/script-muse-pipeline): run 46935530285 и 46936475583 — success.
+    Первый запуск (46935219232) дал HTTP 404 «model not found» на все три фразы, хотя `GET /models` с тем же ключом
+    перечисляет `muse-ember-1.0`; повтор через минуты прошёл. Добавлен один повтор на 404/429/5xx.
+    Из-за зависшей загрузки msttcorefonts (apt) из workflow убрана установка Microsoft-шрифтов; сервер и так работает с
+    `SECONDTAKE_FONT_FALLBACK=1`.
+13. Найдено в demo-e2e: модель иногда делит «уйди за столб и постой за ним N с» на два бита [behind] + [pause без времени].
+    `nlu` склеивает такую пару в один бит, промпт требует один бит; в промпт добавлены алиасы сцены («столб» = колонна).
+14. Modern post (T10) = только постобработка (R5). Основа: ffmpeg (2x Lanczos, unsharp, eq, 30 fps CFR, H.264), CPU.
+    Muse Image опционален: один ключевой кадр → `POST /v1/images/edits` (JSON `images[].image_url`, `reasoning_strength=low`,
+    поиск и shell выключены) → постер рядом с видео. Видео в Meta не отправляется. Ключ с Image работает
+    (`muse-image-1.0`, ~10 с, webp); если Image отвечает ошибкой, статус «ffmpeg only» и дубль всё равно готов.
+    Живой тест ключа: `scripts/secondtake-live-smoke-image.py`; на CI: demo-e2e дал `modern: ffmpeg + image`.
+15. Туннель на Mac (T11): `recover.sh --build` собирает образ из каталога (image.lock всё ещё v0.3.0 с Ollama,
+    новый тег в GHCR не публиковался). На Mac не гонялось. Публичный URL в `public-url.txt` не задан.

@@ -7,6 +7,8 @@
 # network is still needed for takes):
 #   bash /Volumes/<USB>/second-take/repo/secondtake/deploy/recover.sh --from-usb /Volumes/<USB>/second-take
 # Options: --local-only  stop after the local /healthz (no tunnel)
+#          --quick-tunnel  no domain: cloudflared Quick Tunnel (random https://*.trycloudflare.com, no token, not stable:
+#                        the address changes on every run and the tunnel dies with the container)
 #          --build       build the image from this checkout instead of pulling the pinned one (image.lock). Use it while
 #                        image.lock points to an image older than this branch (v0.3.0 still bundles Ollama).
 #
@@ -23,13 +25,14 @@
 #    /healthz at the address in secondtake/deploy/public-url.txt.
 # Re-running replaces the two fixed-name containers; it never creates duplicates.
 set -uo pipefail
-USB=""; LOCAL_ONLY=0; BUILD=0
+USB=""; LOCAL_ONLY=0; BUILD=0; QUICK=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --from-usb) USB="${2:-}"; shift 2 || { echo "--from-usb <путь>"; exit 2; } ;;
     --local-only) LOCAL_ONLY=1; shift ;;
     --build) BUILD=1; shift ;;
-    *) echo "неизвестный параметр: $1 (есть --from-usb <путь>, --local-only, --build)"; exit 2 ;;
+    --quick-tunnel) QUICK=1; shift ;;
+    *) echo "неизвестный параметр: $1 (есть --from-usb <путь>, --local-only, --build, --quick-tunnel)"; exit 2 ;;
   esac
 done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -135,6 +138,33 @@ if [ "$LOCAL_ONLY" = 1 ]; then
   step "--local-only: туннель не запускаю"; echo "Время: $(( $(date +%s) - T0 )) с; лог: $LOG"; exit 0
 fi
 
+# --- 3q. Quick Tunnel (no domain, no token) --------------------------------------------------------------
+if [ "$QUICK" = 1 ]; then
+  step "Quick Tunnel (cloudflared, без домена и токена)"
+  docker rm -f secondtake-tunnel >/dev/null 2>&1 || true
+  docker run -d --pull "${SECONDTAKE_PULL:-missing}" --name secondtake-tunnel --restart unless-stopped --network secondtake-net \
+    "$CLOUDFLARED" tunnel --no-autoupdate --url http://secondtake:7860 >/dev/null || fail "cloudflared не запустился"
+  QURL=""
+  for i in $(seq 1 60); do
+    QURL="$(docker logs secondtake-tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | grep -v '^https://api\.' | head -1)"
+    [ -n "$QURL" ] && break; sleep 2
+  done
+  [ -n "$QURL" ] || { docker logs --tail 20 secondtake-tunnel 2>&1; fail "адрес trycloudflare.com не появился в логах cloudflared"; }
+  body=""
+  for i in $(seq 1 60); do   # a fresh quick-tunnel hostname can take a while to resolve
+    body="$(curl -fsS -m 10 "$QURL/healthz" 2>/dev/null)" && echo "$body" | grep -q '"ready": true' && break; sleep 3
+  done
+  echo "$body" | grep -q '"ready": true' || fail "публичный $QURL/healthz не отвечает (докер-лог: docker logs secondtake-tunnel)"
+  step "ГОТОВО: $QURL/healthz → $body"
+  echo "Публичный адрес для судей: $QURL"
+  echo "Адрес временный: он меняется при каждом запуске и исчезает, если контейнер или Mac остановятся."
+  if [ -t 0 ]; then
+    read -rp "Записать адрес в secondtake/deploy/public-url.txt (потом закоммитить)? [y/N] " ANS
+    case "$ANS" in y|Y) printf '%s\n' "# Quick Tunnel address of the last recover.sh --quick-tunnel run (temporary)" "$QURL" > "$ROOT/secondtake/deploy/public-url.txt"
+                        step "записано в public-url.txt" ;; esac
+  fi
+  echo "Время: $(( $(date +%s) - T0 )) с; лог: $LOG"; exit 0
+fi
 # --- 3. Tunnel token -------------------------------------------------------------------------------------
 TOKFILE="${SECONDTAKE_TOKEN_FILE:-$STATE/tunnel-token}"
 if [ -n "$USB" ]; then

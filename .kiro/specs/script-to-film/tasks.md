@@ -18,6 +18,7 @@
 - [x] T8b Живой smoke с ключом: 1 запрос, json_schema + reasoning_effort=low, 2 бита
 - [x] S1.6 CI chain-e2e: цепочки 2–3 битов на движке (run 46934224767), image-build с dummy-ключом (run 46932497927)
 - [x] Секрет Actions `MODEL_API_KEY` есть; `demo-e2e` с реальным ключом прошёл (см. decision 005, п. 12)
+- [x] T11b `recover.sh --quick-tunnel` (Quick Tunnel без домена и токена); на Mac не гонялось
 ## Позже
 - [ ] T9 Muse Image: генерация ассетов
 - [x] T10 Modern post (MVP): ffmpeg 2x/unsharp/30 fps CFR → take-modern.mp4; опционально Muse Image: 1 ключевой кадр → постер; files.modern_mp4, UI, ZIP, тесты, CI (ffprobe)

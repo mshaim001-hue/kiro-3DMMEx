@@ -46,8 +46,12 @@ def test_request_shape_defaults(monkeypatch):
     assert nlu._call_llm("prompt") == OK
     assert seen["url"] == "https://api.meta.ai/v1/chat/completions"
     assert seen["auth"] == "Bearer test-key"
-    assert seen["body"]["model"] == "muse-spark-1.3"
+    assert seen["body"]["model"] == "muse-ember-1.0"
     assert seen["body"]["messages"] == [{"role": "user", "content": "prompt"}]
+    assert seen["body"]["reasoning_effort"] == "low"
+    rf = seen["body"]["response_format"]
+    assert rf["type"] == "json_schema" and rf["json_schema"]["schema"]["additionalProperties"] is False
+    assert "strict" not in rf["json_schema"]  # not in Meta docs; may be rejected
 
 
 def test_env_overrides(monkeypatch):

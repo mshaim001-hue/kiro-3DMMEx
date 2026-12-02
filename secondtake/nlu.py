@@ -1,8 +1,7 @@
-"""Director's note (free text) -> structured EditParams via an LLM.
-
-The model only fills a fixed JSON schema built from the scene configuration. Everything it returns is
-validated by plan.py; the model never produces engine ops. Provider: Ollama HTTP API (SECONDTAKE_LLM_URL,
-SECONDTAKE_LLM_MODEL)."""
+"""Script / director's note (free text) -> structured edit parameters via an LLM.
+The model only fills a fixed JSON schema (response_format json_schema). Everything it returns is validated
+by plan.py; the model never produces engine ops. Provider: Meta Model API, Chat Completions
+(OpenAI-compatible). Env: MODEL_API_KEY (required), MODEL_API_BASE, MUSE_MODEL. Without a key: MissingApiKey."""
 from __future__ import annotations
 
 import json
@@ -16,7 +15,20 @@ from secondtake.plan import EditParams
 from secondtake.scene import canonical
 
 DEFAULT_API_BASE = "https://api.meta.ai/v1"
-DEFAULT_MODEL = "muse-spark-1.3"
+REASONING_EFFORT = "low"  # "none" is rejected by Muse models (HTTP 400); see .kiro/decisions/005
+MAX_TOKENS = 4096  # reasoning tokens count toward this limit
+_NUM = {"type": ["number", "null"]}
+_STR = {"type": ["string", "null"]}
+RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {"name": "edit_params", "schema": {
+    "type": "object",
+    "properties": {"supported": {"type": "boolean"}, "actor": _STR, "behind": _STR, "behind_from_s": _NUM,
+                   "behind_to_s": _NUM, "pause_s": _NUM, "pause_at_s": _NUM, "keep_until_s": _NUM,
+                   "peek": {"type": ["string", "null"], "enum": ["left", "right", None]},
+                   "unsupported_reason": _STR},
+    "required": ["supported", "actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_at_s",
+                 "keep_until_s", "peek", "unsupported_reason"],
+    "additionalProperties": False}}}
+DEFAULT_MODEL = "muse-ember-1.0"
 class MissingApiKey(RuntimeError):
     pass
 class ProviderError(RuntimeError):
@@ -81,7 +93,8 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
     key = api_key()
     if not key:
         raise MissingApiKey("не задан MODEL_API_KEY: укажите ключ Meta API в окружении (см. .env.example)")
-    body = json.dumps({"model": model_name(), "temperature": 0,
+    body = json.dumps({"model": model_name(), "temperature": 0, "reasoning_effort": REASONING_EFFORT,
+                       "max_tokens": MAX_TOKENS, "response_format": RESPONSE_FORMAT,
                        "messages": [{"role": "user", "content": prompt}]}).encode()
     req = urllib.request.Request(f"{api_base()}/chat/completions", data=body, method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
@@ -89,7 +102,9 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
-        raise ProviderError(f"Meta API: HTTP {e.code}" + (" (проверьте MODEL_API_KEY)" if e.code in (401, 403) else ""))
+        raise ProviderError(f"Meta API: HTTP {e.code}" + {401: " (проверьте MODEL_API_KEY)", 403: " (проверьте MODEL_API_KEY)",
+                                                   400: " (запрос отклонён: проверьте MUSE_MODEL и параметры)",
+                                                   429: " (лимит запросов, повторите позже)"}.get(e.code, ""))
     except (urllib.error.URLError, OSError, ValueError) as e:
         raise ProviderError(f"Meta API недоступен: {type(e).__name__}")
     try:

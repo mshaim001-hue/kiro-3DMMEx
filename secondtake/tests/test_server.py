@@ -87,3 +87,13 @@ def test_timeout_kills_engine(srv, monkeypatch):
     assert j["status"] == "ошибка" and "не уложился" in j["error"]["problems"][0]
     assert time.time() - t < 15 and src.read_bytes() == b"MOVIE"
     assert post(base, "снова")[0] == 202
+def test_missing_key_is_reported_without_traceback(srv, monkeypatch):
+    server, base, src = srv
+    from secondtake import nlu
+    monkeypatch.delenv("MODEL_API_KEY", raising=False)
+    monkeypatch.setattr(server.nlu, "parse", nlu.parse)  # real parse -> real provider call -> MissingApiKey
+    code, b = post(base, "куб за колонной")
+    j = wait(base, b["id"])
+    assert j["status"] == "ошибка"
+    text = " ".join(j["error"]["problems"])
+    assert "MODEL_API_KEY" in text and "Traceback" not in text

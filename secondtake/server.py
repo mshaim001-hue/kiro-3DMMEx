@@ -120,6 +120,9 @@ def _job(jid: str):
         job["stage"] = "распознаю команду (модель)"
         try:
             params, raw = nlu.parse(job["command"], CFG)
+        except (nlu.MissingApiKey, nlu.ProviderError) as e:  # message only: no traceback, no key
+            job.update(status="ошибка", error={"problems": [f"модель недоступна: {e}"], "examples": []})
+            return
         except nlu.Unsupported as e:
             job.update(status="не применено", error={"problems": [f"вне словаря: {e.reason}"],
                                                      "examples": supported_examples(MANIFEST)}, model=e.raw)

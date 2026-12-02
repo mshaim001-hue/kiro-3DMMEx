@@ -9,7 +9,7 @@ The script/note is parsed by Meta's Chat Completions API (OpenAI-compatible). Ol
 |---|---|---|
 | `MODEL_API_KEY` | yes | none; without it a take fails with an explicit error |
 | `MODEL_API_BASE` | no | `https://api.meta.ai/v1` |
-| `MUSE_MODEL` | no | `muse-spark-1.3` |
+| `MUSE_MODEL` | no | `muse-ember-1.0` |
 
 Copy `.env.example` to `.env`, put your key there (`.env` is git-ignored; never commit it).
 

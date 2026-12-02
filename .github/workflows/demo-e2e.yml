@@ -34,6 +34,13 @@ jobs:
           SECONDTAKE_NEW="$(python3 -c 'import json;print(json.load(open("secondtake/scenes/own_column.json"))["movie_spec"])')" \
             SECONDTAKE_OUT="$PWD/out/front.3mm" timeout 120 xvfb-run -a "$EXE" -A /tmp/secondtake-boot-does-not-exist.3mm 2>&1 | grep -E "secondtake|Assert"
           sha256sum out/front.3mm | tee out/front.sha256
+      - name: Meta API check (model ids only; the key is never printed)
+        env:
+          MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+        run: |
+          [ -n "$MODEL_API_KEY" ] || { echo "MODEL_API_KEY secret is empty or missing"; exit 1; }
+          curl -sS -m 30 -H "Authorization: Bearer $MODEL_API_KEY" https://api.meta.ai/v1/models -o /tmp/models.json -w 'GET /models: HTTP %{http_code}\n' || true
+          python3 -c "import json;d=json.load(open('/tmp/models.json'));print('models for this key:', [m.get('id') for m in d.get('data', [])])" || true
       - name: Server and notes
         env:
           MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}

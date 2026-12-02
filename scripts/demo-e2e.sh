@@ -15,12 +15,19 @@ for note in "$@"; do i=$((i+1))
 import json, sys
 j = json.load(open(sys.argv[1]))
 print(f"--- {j['command']}\n status: {j['status']}")
-for k in ("model", "params", "ops", "applied", "warnings", "error", "source_unchanged"):
+for k in ("model", "params", "ops", "applied", "warnings", "error", "source_unchanged", "modern"):
     if k in j: print(f" {k}: {json.dumps(j[k], ensure_ascii=False)}")
 if "render" in j: print(f" render: {j['render']['frames']} frames in {j['render']['seconds']} s")
 if "track" in j:
     t = j["track"]; print(" track x,z: " + " ".join(f"{f}:{v[0]:g},{v[1]:g}" for f, v in sorted((int(k), v) for k, v in t.items()) if f in (1,2,12,13,14,20,22,23,27,28,30,34,39,45)))
 PY
-  if grep -q '"files"' "$OUT/job$i.json"; then curl -sf "$BASE/files/jobs/$id/take.mp4" -o "$OUT/job$i.mp4"; curl -sf "$BASE/files/jobs/$id/second-take.zip" -o "$OUT/job$i.zip"; fi
+  if grep -q '"files"' "$OUT/job$i.json"; then curl -sf "$BASE/files/jobs/$id/take.mp4" -o "$OUT/job$i.mp4"; curl -sf "$BASE/files/jobs/$id/second-take.zip" -o "$OUT/job$i.zip"
+    python3 - "$OUT/job$i.json" > "$OUT/.m$i" <<'PY'
+import json, sys
+f = json.load(open(sys.argv[1])).get("files", {})
+print(f.get("modern_mp4", ""), f.get("poster", ""))
+PY
+    read -r m p < "$OUT/.m$i" || true; rm -f "$OUT/.m$i"
+    [ -n "${m:-}" ] && curl -sf "$BASE$m" -o "$OUT/job$i-modern.mp4"; [ -n "${p:-}" ] && curl -sf "$BASE$p" -o "$OUT/job$i-poster.${p##*.}"; fi
 done
 curl -sf "$BASE/files/orig/take.mp4" -o "$OUT/orig.mp4"; curl -sf "$BASE/" -o "$OUT/index.html"; ls -l "$OUT"

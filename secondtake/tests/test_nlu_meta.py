@@ -22,6 +22,7 @@ def chat(content):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
+    monkeypatch.setattr(nlu, "RETRY_DELAY_S", 0)
     for v in ("MODEL_API_KEY", "MODEL_API_BASE", "MUSE_MODEL"):
         monkeypatch.delenv(v, raising=False)
 
@@ -107,3 +108,35 @@ def test_network_failure(monkeypatch):
     monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
     with pytest.raises(nlu.ProviderError, match="недоступен"):
         nlu._call_llm("p")
+
+
+def test_one_retry_on_transient_404_then_success(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "k")
+    n = {"c": 0}
+
+    def fake(req, timeout):
+        n["c"] += 1
+        if n["c"] == 1:
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(b"{}"))
+        return chat(json.dumps(OK))
+    monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
+    assert nlu._call_llm("p") == OK and n["c"] == 2
+
+
+def test_only_one_retry(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "k")
+    n = {"c": 0}
+
+    def fake(req, timeout):
+        n["c"] += 1
+        raise urllib.error.HTTPError(req.full_url, 503, "x", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
+    with pytest.raises(nlu.ProviderError, match="503"):
+        nlu._call_llm("p")
+    assert n["c"] == 2
+
+
+def test_prompt_lists_aliases():
+    from secondtake.scene import load
+    _, cfg = load("own_column")
+    assert "столб" in nlu._prompt("x", cfg)

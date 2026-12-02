@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
@@ -16,6 +17,8 @@ from secondtake.scene import canonical
 
 DEFAULT_API_BASE = "https://api.meta.ai/v1"
 REASONING_EFFORT = "low"  # "none" is rejected by Muse models (HTTP 400); see .kiro/decisions/005
+RETRY_CODES = (404, 429, 500, 502, 503, 504)
+RETRY_DELAY_S = 2.0
 MAX_TOKENS = 4096  # reasoning tokens count toward this limit
 _NUM = {"type": ["number", "null"]}
 _STR = {"type": ["string", "null"]}
@@ -46,8 +49,11 @@ def model_name() -> str:
 
 
 def _prompt(command: str, cfg: dict) -> str:
-    actors = ", ".join(a["name"] for a in cfg["actors"])
-    obstacles = ", ".join(o["name"] for o in cfg["obstacles"] if o["occlusion_verified"]) or "нет"
+    def named(x):  # name plus the aliases the scene config accepts ("столб" = колонна)
+        al = [a for a in x.get("aliases", []) if a != x["name"]]
+        return x["name"] + (f" (также: {', '.join(al)})" if al else "")
+    actors = ", ".join(named(a) for a in cfg["actors"])
+    obstacles = ", ".join(named(o) for o in cfg["obstacles"] if o["occlusion_verified"]) or "нет"
     return f"""Ты переводишь сценарий (одно или несколько предложений) для короткой 3D-сцены в JSON. Отвечай только JSON.
 Сцена: актёры: {actors}. Объекты, за которыми можно пройти: {obstacles}. Камера фиксирована.
 Сценарий разбей на упорядоченные биты (beats) в порядке времени. Один бит = одно действие актёра.
@@ -58,7 +64,7 @@ def _prompt(command: str, cfg: dict) -> str:
 - «начало оставь как есть» без числа не задаёт ничего.
 Все времена считай от начала исходного дубля, а не от конца предыдущего бита.
 Не больше {MAX_BEATS} битов. Если действий больше, ставь supported=false и объясни это в unsupported_reason.
-Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
+В полях actor и behind пиши основное имя из списка. Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
 если в сценарии есть хоть одна неподдерживаемая часть, ставь supported=false, beats=[] и объясни её в unsupported_reason.
 Схема ответа:
 {{"supported": true|false, "beats": [{{"actor": строка|null, "behind": строка|null, "behind_from_s": число|null,
@@ -110,8 +116,15 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
     req = urllib.request.Request(f"{api_base()}/chat/completions", data=body, method="POST",
                                  headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.loads(r.read())
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                data = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_CODES:
+                raise
+            time.sleep(RETRY_DELAY_S)  # one retry: CI run 46935159512 got a one-off 404 for an existing model
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                data = json.loads(r.read())
     except urllib.error.HTTPError as e:
         raise ProviderError(f"Meta API: HTTP {e.code}" + {401: " (проверьте MODEL_API_KEY)", 403: " (проверьте MODEL_API_KEY)",
                                                    400: " (запрос отклонён: проверьте MUSE_MODEL и параметры)",

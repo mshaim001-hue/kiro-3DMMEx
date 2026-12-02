@@ -27,8 +27,8 @@
 <div class="muted">Сценарий или режиссёрская правка обычными словами → 3D Movie Maker (порт 3DMMEx) пересъёмает дубль в своём движке.</div>
 <div class="muted" id="camera"></div><div class="muted" id="timeout"></div>
 <form id="f"><textarea id="cmd" rows="4" maxlength="4000" aria-label="Сценарий" placeholder="Сценарий или правка. Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды"></textarea><button id="go">Снять дубль</button></form>
-<div class="muted" id="hint">Можно описать до 3 действий подряд, по порядку времени (Ctrl/⌘+Enter — снять дубль). Времена считаются от начала исходного дубля. Примеры, нажмите чтобы подставить:</div>
-<ul id="multi"><li class="ex">Куб идёт как обычно. Через 1 секунду он замирает на 1 секунду. Потом на 4 секунде пусть уйдёт за колонну.</li><li class="ex">На 1 секунде куб замирает на 1 секунду, а на 4 секунде ещё на 2 секунды.</li></ul>
+<div class="muted" id="hint">Имена можно называть своими (заяц, дерево): сцена подставит доступного актёра и объект, ниже покажем «Как поняли». Можно описать до 3 действий подряд, по порядку времени (Ctrl/⌘+Enter — снять дубль). Времена считаются от начала исходного дубля. Примеры, нажмите чтобы подставить:</div>
+<ul id="multi"><li class="ex">Куб идёт как обычно. Через 1 секунду он замирает на 1 секунду. Потом на 4 секунде пусть уйдёт за колонну.</li><li class="ex">Заяц идёт как обычно. Через 1 секунду он замирает на 1 секунду. Потом на 4 секунде пусть уйдёт за дерево.</li><li class="ex">На 1 секунде куб замирает на 1 секунду, а на 4 секунде ещё на 2 секунды.</li></ul>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="result"></div>
 <div class="takes">
@@ -91,6 +91,8 @@ function show(j) {
   if (j.error) h += `<div class="err"><b>Правка не применена, проект не изменён.</b><br>${j.error.problems.map(esc).join('<br>')}` +
      (j.error.examples.length ? `<br>Можно, например:<ul>${j.error.examples.map(e => '<li>' + esc(e) + '</li>').join('')}</ul>` : '') + '</div>';
   if (j.render) h += `<p class="muted">Рендер: ${j.render.frames} кадров за ${j.render.seconds} с · исходник не изменён: ${j.source_unchanged ? 'да' : 'НЕТ'}</p>`;
+  if (j.understood && j.understood.length) h = `<div class="muted"><b>Как поняли:</b><ul>` + j.understood.map(u =>
+      `<li>${esc(u.said)} → ${esc(u.slot)} <span class="muted">(${u.kind === 'actor' ? 'актёр' : 'объект'} сцены${u.remapped ? ', подставлено вместо вашего названия' : ''})</span></li>`).join('') + `</ul></div>` + h;
   $('result').innerHTML = h;
   $('modernbox').hidden = !(j.files && j.files.modern_mp4);
   if (j.modern) $('mstatus').textContent = 'modern: ' + j.modern.status + (j.modern.notes.length ? ' · ' + j.modern.notes.map(esc).join('; ') : '');

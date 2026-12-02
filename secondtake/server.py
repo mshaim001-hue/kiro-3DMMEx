@@ -131,6 +131,7 @@ def _job(jid: str):
                                                      "examples": supported_examples(MANIFEST)}, model=e.raw)
             return
         job["model"] = raw
+        job["understood"] = list(script.mapping)  # "how we understood": script names -> scene slots
         job["params"] = [{k: (str(v) if v is not None else None) for k, v in b.__dict__.items()} for b in script.beats]
         try:
             rep = plan_script(script, MANIFEST)

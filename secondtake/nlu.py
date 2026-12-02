@@ -65,7 +65,8 @@ def _prompt(command: str, cfg: dict) -> str:
 «Уйди за объект и замри там» — это ОДИН бит (behind и pause_s вместе), а не два.
 Все времена считай от начала исходного дубля, а не от конца предыдущего бита.
 Не больше {MAX_BEATS} битов. Если действий больше, ставь supported=false и объясни это в unsupported_reason.
-В полях actor и behind пиши основное имя из списка. Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
+Актёр и объект могут называться в сценарии иначе (заяц, дерево): это не отказ. Пиши в actor и behind имя так,
+как оно сказано в сценарии (если оно есть в списке, то основное имя из списка); сцена сама подставит доступный слот. Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
 если в сценарии есть хоть одна неподдерживаемая часть, ставь supported=false, beats=[] и объясни её в unsupported_reason.
 Схема ответа:
 {{"supported": true|false, "beats": [{{"actor": строка|null, "behind": строка|null, "behind_from_s": число|null,
@@ -138,6 +139,19 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
     except (KeyError, IndexError, TypeError):
         raise ProviderError("Meta API: неожиданный формат ответа")
     return _extract_json(content)
+def resolve(name, cfg: dict, kind: str):
+    """(slot, said, remapped). Known names/aliases keep their slot. An unknown actor takes the first actor slot; an unknown
+    'behind' object takes the first occlusion-verified obstacle (the engine can only occlude what was verified).
+    With no verified obstacle the name passes through and plan.py refuses it."""
+    if not name or not str(name).strip():
+        return None, None, False
+    said = str(name).strip().strip("«»\"'")
+    c = canonical(said, cfg, kind)
+    items = cfg[kind]
+    if any(c == i["name"] for i in items):
+        return c, said, False
+    slots = items if kind == "actors" else [o for o in items if o.get("occlusion_verified")]
+    return (slots[0]["name"], said, True) if slots else (c, said, False)
 def _dec(v):
     if v is None or v == "":
         return None
@@ -219,17 +233,28 @@ def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[ScriptPlan, dict]:
                           + ", ".join(str(u).replace(".", ",") for u in unused)
                           + "; сформулируйте, например: «замри за колонной на 2,25 секунды»", raw)
     beats = _merge_pause_behind(beats)
-    out = []
+    out, mapping, seen = [], [], set()
+    def note(kind, said, slot, remapped):
+        if said and (kind, said.lower()) not in seen:
+            seen.add((kind, said.lower()))
+            mapping.append({"kind": kind, "said": said, "slot": slot, "remapped": remapped})
     for beat in beats:
-        actor = canonical(beat.get("actor"), cfg, "actors") or cfg["actors"][0]["name"]
+        actor, a_said, a_re = resolve(beat.get("actor"), cfg, "actors")
+        if actor is None:
+            actor = cfg["actors"][0]["name"]
+        else:
+            note("actor", a_said, actor, a_re)
+        behind, b_said, b_re = resolve(beat.get("behind"), cfg, "obstacles")
+        if behind is not None:
+            note("object", b_said, behind, b_re)
         out.append(EditParams(
             actor=actor,
             keep_until_s=_dec(beat.get("keep_until_s")) or Decimal(0),
             pause_at_s=_dec(beat.get("pause_at_s")),
             pause_s=_dec(beat.get("pause_s")),
-            behind=canonical(beat.get("behind"), cfg, "obstacles"),
+            behind=behind,
             behind_from_s=_dec(beat.get("behind_from_s")),
             behind_to_s=_dec(beat.get("behind_to_s")),
             peek=beat.get("peek"),
         ))
-    return ScriptPlan(tuple(out)), raw
+    return ScriptPlan(tuple(out), tuple(mapping)), raw

@@ -237,6 +237,10 @@ MAX_BEATS = 3
 @dataclass(frozen=True)
 class ScriptPlan:
     beats: tuple  # tuple[EditParams, ...], in script order
+    # "How we understood": what the script called actors/objects -> scene slots. Items: {"kind": "actor"|"object",
+    # "said": str, "slot": str, "remapped": bool}. Names outside the catalogue map to the first actor / first
+    # occlusion-verified obstacle; the engine only ever sees slot names.
+    mapping: tuple = ()
 
 
 def _span(op: str, actor: Actor) -> tuple[int, int]:

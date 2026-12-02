@@ -39,5 +39,5 @@
     поиск и shell выключены) → постер рядом с видео. Видео в Meta не отправляется. Ключ с Image работает
     (`muse-image-1.0`, ~10 с, webp); если Image отвечает ошибкой, статус «ffmpeg only» и дубль всё равно готов.
     Живой тест ключа: `scripts/secondtake-live-smoke-image.py`; на CI: demo-e2e дал `modern: ffmpeg + image`.
-15. Туннель на Mac (T11): `recover.sh --build` собирает образ из каталога (image.lock всё ещё v0.3.0 с Ollama,
-    новый тег в GHCR не публиковался). На Mac не гонялось. Публичный URL в `public-url.txt` не задан.
+15. Туннель на Mac (T11): образ `v0.4.0` опубликован в GHCR (publish-image run 46951726961), `image.lock` закреплён на дайджест.
+    На учебной сети Mac только pull: `--build` падает на apt (Hash Sum mismatch). На Mac не гонялось. Публичный URL в `public-url.txt` не задан.

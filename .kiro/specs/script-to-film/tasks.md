@@ -21,6 +21,6 @@
 ## Позже
 - [ ] T9 Muse Image: генерация ассетов
 - [x] T10 Modern post (MVP): ffmpeg 2x/unsharp/30 fps CFR → take-modern.mp4; опционально Muse Image: 1 ключевой кадр → постер; files.modern_mp4, UI, ZIP, тесты, CI (ffprobe)
-- [~] T11 Деплой Mac + туннель: `recover.sh --build`, MAC.md чек-лист готовы; **на Mac не гонялось**; публичный URL не задан (`public-url.txt` пуст); `image.lock` указывает на старый v0.3.0 (с Ollama), нужен publish-image нового тега
+- [~] T11 Деплой Mac + туннель: `recover.sh --build`, MAC.md чек-лист готовы; **на Mac не гонялось**; публичный URL не задан (`public-url.txt` пуст); `image.lock` → v0.4.0 (publish-image run 46951726961); на учебной сети только pull, `--build` падает (apt Hash Sum mismatch)
 ## Вне объёма
 - T27 из `specs/second-take` (палитра) не трогаем.

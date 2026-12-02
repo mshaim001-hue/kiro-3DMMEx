@@ -50,8 +50,8 @@ API: `job.files.mp4` (raw), `job.files.modern_mp4`, `job.files.poster`, `job.mod
 One image request per take, nothing else is sent to Meta (no video).
 
 ## Public demo through a tunnel (Mac)
-See `deploy/MAC.md`. Short version: `export MODEL_API_KEY=...; bash secondtake/deploy/recover.sh --build`
-(asks once for the Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.
+See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.4.0`;
+**do not use `--build` on the campus network: apt fails with Hash Sum mismatch**; it asks once for the GHCR token, the Meta key and the Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.
 One render at a time (a second visitor sees «движок занят»). Not run on a Mac yet; CI covers the image and the engine.
 
 ## Tests

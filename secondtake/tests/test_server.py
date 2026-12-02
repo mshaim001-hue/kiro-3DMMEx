@@ -112,3 +112,23 @@ def test_modern_file_is_served_and_zipped(srv):
     assert urllib.request.urlopen(base + j["files"]["modern_mp4"]).read() == b"MODERN"
     zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
     assert "second-take/take-modern.mp4" in zf.namelist()
+def test_remapped_labels_reach_the_job_and_assets_are_degraded(srv, monkeypatch):
+    server, base, src = srv
+    from secondtake import nlu
+    real = server.real_parse
+    fake = lambda prompt: {"supported": True, "unsupported_reason": None,
+                           "beats": [{"actor": "заяц", "behind": "дерево", "pause_s": 2.25}]}
+    monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real("за деревом 2,25", cfg, llm=fake))
+    seen = {}
+    def fake_assets(labels, script, outdir, **kw):
+        seen["labels"] = labels
+        (outdir).mkdir(parents=True, exist_ok=True); (outdir / "concept-bg.webp").write_bytes(b"IMG")
+        return {"status": "degraded", "files": {"concept_bg": "concept-bg.webp"}, "paths": {"concept_bg": str(outdir / "concept-bg.webp")},
+                "labels": labels, "notes": []}
+    monkeypatch.setattr(server.assets, "run", fake_assets)
+    code, b = post(base, "заяц уходит за дерево")
+    j = wait(base, b["id"])
+    assert j["status"] == "готово" and seen["labels"] == {"actor": "заяц", "object": "дерево"}
+    assert [(u["said"], u["slot"]) for u in j["understood"]] == [("заяц", "куб"), ("дерево", "колонна")]
+    assert j["assets"]["status"] == "degraded" and "paths" not in j["assets"]
+    assert urllib.request.urlopen(base + j["files"]["concept_bg"]).read() == b"IMG"

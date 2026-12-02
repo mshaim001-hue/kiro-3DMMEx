@@ -49,6 +49,14 @@ In the page the result has two players: «Дубль» (retro) and «Совре�
 API: `job.files.mp4` (raw), `job.files.modern_mp4`, `job.files.poster`, `job.modern.status`.
 One image request per take, nothing else is sent to Meta (no video).
 
+## Your own names and concept art (stage 2)
+Names outside the scene catalogue are not refused: «заяц» takes the cube slot, «дерево» as a 'behind' object takes the column
+slot (only occlusion-verified obstacles). The page shows «Как поняли» (`job.understood`). Only moves outside the vocabulary
+(jumps, camera, colour...) are refused. When names were remapped and a key is set, Muse Image makes two concept pictures in
+parallel with the render (`job.files.concept_bg`, `concept_actor`, `job.assets.status = degraded`: **not inserted into the engine**,
+see `.kiro/decisions/005` item 16) and they anchor the poster. `SECONDTAKE_ASSETS=0` turns that off, `=always` makes them for any script.
+At most 3 Image requests per take (2 concept + 1 poster, about $0.03).
+
 ## Public demo through a tunnel (Mac)
 See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.4.0`;
 **do not use `--build` on the campus network: apt fails with Hash Sum mismatch**; it asks once for the GHCR token, the Meta key and the Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.

@@ -57,18 +57,21 @@ def key_frame(src: Path, dst_png: Path, run=subprocess.run, at_s: float = 3.0) -
         raise RuntimeError("не удалось взять ключевой кадр")
 
 
-def muse_image_edit(png: bytes, urlopen=urllib.request.urlopen, timeout: float = 120) -> tuple[bytes, str]:
-    """One restyled frame via the images/edits JSON form. Returns (bytes, extension). Raises RuntimeError (no key, no body)."""
+def _sniff_mime(b: bytes) -> str:
+    return "image/webp" if b[:4] == b"RIFF" else "image/jpeg" if b[:3] == b"\xff\xd8\xff" else "image/png"
+
+
+def image_call(path: str, body: dict, urlopen=urllib.request.urlopen, timeout: float = 120) -> tuple[bytes, str]:
+    """POST {base}{path} (images/edits or images/generations). Returns (image bytes, extension). Raises RuntimeError with a
+    short message (never the key or the body). On HTTP 400 retries once with the documented minimum (no extra fields)."""
     key = nlu.api_key()
     if not key:
         raise RuntimeError("нет MODEL_API_KEY")
-    img = {"image_url": "data:image/png;base64," + base64.b64encode(png).decode()}
-    base = {"model": image_model(), "prompt": STYLE_PROMPT, "images": [img], "n": 1}
     extra = {"reasoning_strength": "low", "tool_enablement": {"enable_web_search": False, "enable_image_search": False,
                                                               "enable_shell": False}}
     last = None
-    for body in ({**base, **extra}, base):  # second try: only the documented minimum, in case the extras are rejected
-        req = urllib.request.Request(f"{nlu.api_base()}/images/edits", data=json.dumps(body).encode(), method="POST",
+    for payload in ({**body, **extra}, body):
+        req = urllib.request.Request(f"{nlu.api_base()}{path}", data=json.dumps(payload).encode(), method="POST",
                                      headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
         try:
             with urlopen(req, timeout=timeout) as r:
@@ -91,7 +94,19 @@ def muse_image_edit(png: bytes, urlopen=urllib.request.urlopen, timeout: float =
     raise RuntimeError(last or "Image API: ошибка")
 
 
-def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.urlopen) -> dict:
+def muse_image_edit(png: bytes, urlopen=urllib.request.urlopen, timeout: float = 120, refs=(), prompt: str = STYLE_PROMPT):
+    """One restyled frame via images/edits (JSON form). `refs` are extra reference images (concept art)."""
+    imgs = [{"image_url": f"data:{_sniff_mime(b)};base64," + base64.b64encode(b).decode()} for b in (png, *refs)]
+    return image_call("/images/edits", {"model": image_model(), "prompt": prompt, "images": imgs, "n": 1},
+                      urlopen=urlopen, timeout=timeout)
+
+
+def muse_image_generate(prompt: str, size: str = "1792x1024", urlopen=urllib.request.urlopen, timeout: float = 120):
+    return image_call("/images/generations", {"model": image_model(), "prompt": prompt, "n": 1, "size": size},
+                      urlopen=urlopen, timeout=timeout)
+
+
+def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.urlopen, assets: dict | None = None) -> dict:
     """Returns {"status": "ffmpeg only"|"ffmpeg + image"|"unavailable", "modern_mp4": name|None, "poster": name|None,
     "notes": [...]}. Never raises."""
     res = {"status": "unavailable", "modern_mp4": None, "poster": None, "notes": []}
@@ -107,7 +122,15 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
     try:
         png = outdir / "keyframe.png"
         key_frame(raw, png, run=runner)
-        blob, ext = muse_image_edit(png.read_bytes(), urlopen=urlopen)
+        refs, prompt = [], STYLE_PROMPT
+        bg = (assets or {}).get("paths", {}).get("concept_bg")
+        if bg and Path(bg).exists():  # anchor the poster on the concept art generated from the script
+            refs.append(Path(bg).read_bytes())
+            prompt += " The second image is concept art of the intended setting: take its style, lighting and mood."
+            lab = (assets or {}).get("labels") or {}
+            if lab.get("actor") or lab.get("object"):
+                prompt += f" The cube stands for: {lab.get('actor') or 'the cube'}; the column stands for: {lab.get('object') or 'the column'}."
+        blob, ext = muse_image_edit(png.read_bytes(), urlopen=urlopen, refs=refs, prompt=prompt)
         (outdir / (OUT_POSTER + ext)).write_bytes(blob)
         res.update(status="ffmpeg + image", poster=OUT_POSTER + ext)
     except Exception as e:

@@ -20,7 +20,8 @@
 - [x] Секрет Actions `MODEL_API_KEY` есть; `demo-e2e` с реальным ключом прошёл (см. decision 005, п. 12)
 - [x] T11b `recover.sh --quick-tunnel` (Quick Tunnel без домена и токена); на Mac не гонялось
 ## Позже
-- [ ] T9 Muse Image: генерация ассетов
+- [x] T9 Muse Image (этап 2, degraded): concept_bg + concept_actor по сценарию и labels, параллельно рендеру; в движок не вставляются (decision 005, п. 16)
+- [x] T12 Soft remap актёра/объекта в слоты куб/колонна, label, блок «Как поняли» в UI
 - [x] T10 Modern post (MVP): ffmpeg 2x/unsharp/30 fps CFR → take-modern.mp4; опционально Muse Image: 1 ключевой кадр → постер; files.modern_mp4, UI, ZIP, тесты, CI (ffprobe)
 - [~] T11 Деплой Mac + туннель: `recover.sh --build`, MAC.md чек-лист готовы; **на Mac не гонялось**; публичный URL не задан (`public-url.txt` пуст); `image.lock` → v0.4.0 (publish-image run 46951726961); на учебной сети только pull, `--build` падает (apt Hash Sum mismatch)
 ## Вне объёма

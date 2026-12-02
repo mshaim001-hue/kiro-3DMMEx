@@ -1,0 +1,85 @@
+"""T9 (stage 2): concept art from the script via Muse Image. NOT inserted into the engine.
+
+Status is always "degraded" when images exist: the 3D scene content (secondtake.3cn) is built by C++ with a flat
+background and a depth map that makes the column occlude the cube; a generated picture has no matching depth map, so
+using it as the engine background would break `occlusion_verified`. Also the engine palette (3dmovie.chk) is only available
+inside the engine, and the headless palette is task T27 (not touched). So the images stay beside the take
+(files.concept_*) and anchor the modern poster (post.py). See .kiro/decisions/005 (item 16).
+At most 2 image requests per take, run in parallel with the engine render. No key -> status "skipped"; failures never stop a take."""
+from __future__ import annotations
+import os
+import shutil
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from secondtake import nlu, post
+
+BG_SIZE = (544, 306)  # engine background size (art.BKGD_SIZE); a ready-made crop for a future C++ import path
+
+
+def wanted(labels: dict) -> bool:
+    mode = os.environ.get("SECONDTAKE_ASSETS", "auto")
+    if mode == "0" or not nlu.api_key():
+        return False
+    return mode == "always" or bool(labels.get("actor") or labels.get("object"))
+
+
+def _clean(x) -> str:
+    return " ".join(str(x or "").split())[:60]
+
+
+def prompts(labels: dict, script: str) -> tuple[str, str]:
+    actor, obj = _clean(labels.get("actor")) or "a cube", _clean(labels.get("object")) or "a column"
+    ctx = _clean(script) if script else ""
+    ctx = ctx[:200]
+    bg = (f"Concept art, 16:9 wide stage backdrop for a short low-poly 3D animation: a simple clean scene with one {obj} "
+          f"in the middle-right, an empty open space on the left for a character to walk through. No characters, no text. "
+          f"Story context: {ctx}")
+    ac = (f"Concept art of a cute low-poly 3D character: {actor}. Centered, full body, plain flat solid background, "
+          f"no text, simple readable silhouette.")
+    return bg, ac
+
+
+def run(labels: dict, script: str, outdir: Path, urlopen=None, runner=subprocess.run) -> dict:
+    """Never raises. Returns {"status": "degraded"|"skipped"|"unavailable", "files": {name: filename}, "paths": {...},
+    "labels": labels, "notes": [...]}."""
+    kw = {"urlopen": urlopen} if urlopen else {}
+    res = {"status": "skipped", "files": {}, "paths": {}, "labels": labels, "notes": []}
+    if not wanted(labels):
+        res["notes"].append("нет ключа, нет своих названий в сценарии или SECONDTAKE_ASSETS=0")
+        return res
+    outdir.mkdir(parents=True, exist_ok=True)
+    bg_prompt, actor_prompt = prompts(labels, script)
+    def one(item):
+        name, prompt, size = item
+        try:
+            blob, ext = post.muse_image_generate(prompt, size, **kw)
+            fn = f"{name.replace('_', '-')}{ext}"
+            (outdir / fn).write_bytes(blob)
+            return name, fn, None
+        except Exception as e:
+            return name, None, f"{name}: {e}"
+    jobs = (("concept_bg", bg_prompt, "1792x1024"), ("concept_actor", actor_prompt, "1024x1024"))
+    with ThreadPoolExecutor(max_workers=2) as pool:  # a request takes ~35 s; run both at once
+        for name, fn, err in pool.map(one, jobs):
+            if fn:
+                res["files"][name] = fn
+                res["paths"][name] = str(outdir / fn)
+            else:
+                res["notes"].append(err)
+    if "concept_bg" in res["files"] and shutil.which("ffmpeg"):  # engine-sized crop for a future import path
+        src, dst = res["paths"]["concept_bg"], outdir / "concept-bg-544x306.png"
+        try:
+            r = runner(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-vf",
+                        f"scale={BG_SIZE[0]}:{BG_SIZE[1]}:force_original_aspect_ratio=increase,crop={BG_SIZE[0]}:{BG_SIZE[1]}",
+                        str(dst)], capture_output=True, text=True, timeout=60)
+            if r.returncode == 0 and dst.exists():
+                res["files"]["concept_bg_544x306"] = dst.name
+        except Exception:
+            pass
+    if res["files"]:
+        res["status"] = "degraded"
+        res["notes"].append("картинки только рядом с дублем (не в движке): см. decision 005, п. 16")
+    else:
+        res["status"] = "unavailable"
+    return res

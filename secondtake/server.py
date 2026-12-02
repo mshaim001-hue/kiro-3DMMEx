@@ -30,7 +30,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from secondtake import nlu, post
+from secondtake import assets, nlu, post
 from secondtake.plan import EditError, plan_script, supported_examples
 from secondtake.scene import load
 
@@ -109,7 +109,7 @@ def _zip(outdir: Path, job: dict) -> Path:
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(outdir / "take.3mm", "second-take/take.3mm")
         zf.write(CONTENT, "second-take/secondtake.3cn")
-        for extra in (outdir / post.OUT_MP4, *outdir.glob(post.OUT_POSTER + ".*")):
+        for extra in (outdir / post.OUT_MP4, *outdir.glob(post.OUT_POSTER + ".*"), *outdir.glob("concept-*")):
             if extra.exists():
                 zf.write(extra, f"second-take/{extra.name}")
         zf.writestr("second-take/README.txt", readme)
@@ -139,6 +139,11 @@ def _job(jid: str):
             job.update(status="не применено", error={"problems": e.problems, "examples": e.examples})
             return
         job.update(ops=rep.ops, applied=rep.applied, warnings=rep.warnings)
+        labels = {m["kind"]: m["said"] for m in script.mapping if m["remapped"]}
+        job["labels"] = labels
+        box = {}
+        athread = threading.Thread(target=lambda: box.update(r=assets.run(labels, job["command"], WORK / "jobs" / jid)), daemon=True)
+        athread.start()  # concept art (Muse Image) runs in parallel with the engine; never stops the take
         job["stage"] = "движок: правка маршрута"
         before = _sha(SOURCE)
         outdir = WORK / "jobs" / jid
@@ -146,11 +151,17 @@ def _job(jid: str):
         job["source_unchanged"] = _sha(SOURCE) == before
         job["track"] = _track(outdir)
         job["stage"] = "современный вид (ffmpeg, Muse Image)"
-        job["modern"] = post.run(outdir / "take.mp4", outdir)  # never raises; raw take stays the primary result
+        athread.join(90)
+        job["assets"] = box.get("r") or {"status": "unavailable", "files": {}, "paths": {}, "labels": labels,
+                                           "notes": ["картинки не успели"]}
+        job["modern"] = post.run(outdir / "take.mp4", outdir, assets=job["assets"])  # never raises; raw take stays primary
         _zip(outdir, job)
         job["files"] = {"mp4": f"/files/jobs/{jid}/take.mp4", "zip": f"/files/jobs/{jid}/second-take.zip"}
         if job["modern"]["modern_mp4"]:
             job["files"]["modern_mp4"] = f"/files/jobs/{jid}/{job['modern']['modern_mp4']}"
+        for k, fn in job["assets"]["files"].items():
+            job["files"][k] = f"/files/jobs/{jid}/{fn}"
+        job["assets"] = {k: v for k, v in job["assets"].items() if k != "paths"}  # no server paths in the API
         if job["modern"]["poster"]:
             job["files"]["poster"] = f"/files/jobs/{jid}/{job['modern']['poster']}"
         job["status"] = "готово"
@@ -221,11 +232,11 @@ class H(BaseHTTPRequestHandler):
             if j and j.get("stage"):
                 j["seconds"] = round(time.time() - j["t0"], 1)
             return self._send(200 if j else 404, j or {"error": "нет такой задачи"})
-        m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip|take-modern\.mp4|take-modern-poster\.(?:webp|png|jpg))", path)
+        m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip|take-modern\.mp4|take-modern-poster\.(?:webp|png|jpg)|concept-[a-z0-9-]+\.(?:webp|png|jpg))", path)
         if m:
             f = WORK / m.group(1) / m.group(2)
             if f.exists():
-                ctype, name = FILES[m.group(2)]
+                ctype, name = FILES.get(m.group(2)) or ({"webp": "image/webp", "png": "image/png", "jpg": "image/jpeg"}[m.group(2).rsplit(".", 1)[1]], None)
                 dl = self.path.endswith("?download=1")
                 extra = {"Content-Disposition": f"attachment; filename={name or 'second-take.mp4'}"} if (name or dl) else {}
                 return self._send(200, f.read_bytes(), ctype, extra)

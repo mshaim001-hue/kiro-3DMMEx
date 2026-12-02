@@ -30,7 +30,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from secondtake import nlu
+from secondtake import nlu, post
 from secondtake.plan import EditError, plan_script, supported_examples
 from secondtake.scene import load
 
@@ -109,6 +109,9 @@ def _zip(outdir: Path, job: dict) -> Path:
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(outdir / "take.3mm", "second-take/take.3mm")
         zf.write(CONTENT, "second-take/secondtake.3cn")
+        for extra in (outdir / post.OUT_MP4, *outdir.glob(post.OUT_POSTER + ".*")):
+            if extra.exists():
+                zf.write(extra, f"second-take/{extra.name}")
         zf.writestr("second-take/README.txt", readme)
     return z
 
@@ -141,8 +144,14 @@ def _job(jid: str):
         job["render"] = _render(rep.ops, outdir, job)
         job["source_unchanged"] = _sha(SOURCE) == before
         job["track"] = _track(outdir)
+        job["stage"] = "современный вид (ffmpeg, Muse Image)"
+        job["modern"] = post.run(outdir / "take.mp4", outdir)  # never raises; raw take stays the primary result
         _zip(outdir, job)
         job["files"] = {"mp4": f"/files/jobs/{jid}/take.mp4", "zip": f"/files/jobs/{jid}/second-take.zip"}
+        if job["modern"]["modern_mp4"]:
+            job["files"]["modern_mp4"] = f"/files/jobs/{jid}/{job['modern']['modern_mp4']}"
+        if job["modern"]["poster"]:
+            job["files"]["poster"] = f"/files/jobs/{jid}/{job['modern']['poster']}"
         job["status"] = "готово"
     except subprocess.TimeoutExpired:
         job.update(status="ошибка", error={"problems": [f"рендер не уложился в {TIMEOUT} с и остановлен; исходник не изменён"],
@@ -163,7 +172,9 @@ def prepare_original():
     return {"mp4": "/files/orig/take.mp4", "track": _track(outdir)}
 
 
-FILES = {"take.mp4": ("video/mp4", None), "second-take.zip": ("application/zip", "second-take.zip")}
+FILES = {"take.mp4": ("video/mp4", None), "second-take.zip": ("application/zip", "second-take.zip"),
+         "take-modern.mp4": ("video/mp4", None), "take-modern-poster.webp": ("image/webp", None),
+         "take-modern-poster.png": ("image/png", None), "take-modern-poster.jpg": ("image/jpeg", None)}
 
 
 class H(BaseHTTPRequestHandler):
@@ -209,7 +220,7 @@ class H(BaseHTTPRequestHandler):
             if j and j.get("stage"):
                 j["seconds"] = round(time.time() - j["t0"], 1)
             return self._send(200 if j else 404, j or {"error": "нет такой задачи"})
-        m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip)", path)
+        m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip|take-modern\.mp4|take-modern-poster\.(?:webp|png|jpg))", path)
         if m:
             f = WORK / m.group(1) / m.group(2)
             if f.exists():

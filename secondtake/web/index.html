@@ -14,6 +14,7 @@
   button { font-size: 16px; padding: 8px 16px; }
   .takes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
   video { width: 100%; background: #000; image-rendering: pixelated; }
+  #v2 { image-rendering: auto; }
   pre { background: #f4f4f6; padding: 8px; overflow: auto; font-size: 12px; }
   .err { background: #fff2f0; border: 1px solid #f2b8b5; padding: 8px 12px; }
   .warn { background: #fff8e1; border: 1px solid #f0d58c; padding: 8px 12px; }
@@ -32,7 +33,12 @@
 <div id="result"></div>
 <div class="takes">
   <div><b>Исходный дубль</b><video id="v0" controls loop muted></video></div>
-  <div><b>Новый дубль</b> <span id="dl"></span><video id="v1" controls loop muted></video></div>
+  <div><b>Дубль</b> (ретро, движок) <span id="dl"></span><video id="v1" controls loop muted></video></div>
+</div>
+<div id="modernbox" hidden>
+  <p><b>Современный</b> <span id="mstatus" class="muted"></span> <span id="mdl"></span></p>
+  <video id="v2" controls loop muted></video>
+  <div id="poster"></div>
 </div>
 <p class="muted">Допустимые команды:</p><ul id="ex"></ul>
 <p class="muted" id="prov"></p>
@@ -86,9 +92,16 @@ function show(j) {
      (j.error.examples.length ? `<br>Можно, например:<ul>${j.error.examples.map(e => '<li>' + esc(e) + '</li>').join('')}</ul>` : '') + '</div>';
   if (j.render) h += `<p class="muted">Рендер: ${j.render.frames} кадров за ${j.render.seconds} с · исходник не изменён: ${j.source_unchanged ? 'да' : 'НЕТ'}</p>`;
   $('result').innerHTML = h;
+  $('modernbox').hidden = !(j.files && j.files.modern_mp4);
+  if (j.modern) $('mstatus').textContent = 'modern: ' + j.modern.status + (j.modern.notes.length ? ' · ' + j.modern.notes.map(esc).join('; ') : '');
   if (j.files) { $('v1').src = j.files.mp4 + '?t=' + Date.now();
                  $('dl').innerHTML = `<a href="${j.files.mp4}?download=1">скачать MP4</a> · <a href="${j.files.zip}">скачать проект (ZIP: .3mm + контент + README)</a>`;
-                 $('v0').currentTime = 0; $('v1').play(); $('v0').play(); }
+                 $('v0').currentTime = 0; $('v1').play(); $('v0').play();
+                 if (j.files.modern_mp4) {
+                   $('v2').src = j.files.modern_mp4 + '?t=' + Date.now();
+                   $('mdl').innerHTML = `<a href="${j.files.modern_mp4}?download=1">скачать современный MP4</a>`;
+                   $('poster').innerHTML = j.files.poster ? `<p class="muted">Постер (Muse Image, один ключевой кадр):</p><img src="${j.files.poster}" alt="постер" style="max-width:100%">` : '';
+                 } }
 }
 </script>
 </body>

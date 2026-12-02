@@ -39,6 +39,10 @@ def srv(tmp_path, monkeypatch):
     fake_llm = lambda prompt: {"supported": True, "unsupported_reason": None,
                                "beats": [{"actor": "куб", "behind": "колонна", "pause_s": 2.25}]}
     monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real_parse("за колонной 2,25", cfg, llm=fake_llm))
+    def fake_post(raw, outdir, **kw):  # no ffmpeg / network in server tests
+        (outdir / "take-modern.mp4").write_bytes(b"MODERN")
+        return {"status": "ffmpeg only", "modern_mp4": "take-modern.mp4", "poster": None, "notes": []}
+    monkeypatch.setattr(server.post, "run", fake_post)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield server, f"http://127.0.0.1:{httpd.server_port}", src
@@ -74,7 +78,8 @@ def test_busy_guard_and_zip(srv, monkeypatch):
     assert j["status"] == "готово" and j["source_unchanged"]
     assert "2,25 с → 14 кадров (6 кадров/с) → фактически 2,33 с" in j["applied"][1]
     zf = zipfile.ZipFile(server.WORK / "jobs" / b1["id"] / "second-take.zip")
-    assert sorted(zf.namelist()) == ["second-take/README.txt", "second-take/secondtake.3cn", "second-take/take.3mm"]
+    assert sorted(zf.namelist()) == ["second-take/README.txt", "second-take/secondtake.3cn", "second-take/take-modern.mp4",
+                                     "second-take/take.3mm"]
     assert "EXPANSIONS" in zf.read("second-take/README.txt").decode()
     code3, _ = post(base, "после завершения")  # lock released
     assert code3 == 202
@@ -98,3 +103,12 @@ def test_missing_key_is_reported_without_traceback(srv, monkeypatch):
     assert j["status"] == "ошибка"
     text = " ".join(j["error"]["problems"])
     assert "MODEL_API_KEY" in text and "Traceback" not in text
+def test_modern_file_is_served_and_zipped(srv):
+    server, base, src = srv
+    code, b = post(base, "куб за колонной и пауза 2,25")
+    j = wait(base, b["id"])
+    assert j["status"] == "готово" and j["modern"]["status"] == "ffmpeg only"
+    assert j["files"]["mp4"].endswith("/take.mp4") and j["files"]["modern_mp4"].endswith("/take-modern.mp4")
+    assert urllib.request.urlopen(base + j["files"]["modern_mp4"]).read() == b"MODERN"
+    zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
+    assert "second-take/take-modern.mp4" in zf.namelist()

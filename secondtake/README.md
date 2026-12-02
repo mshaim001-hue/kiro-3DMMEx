@@ -27,7 +27,12 @@ and keeps only the engine files the pipeline opens (secondtake/deploy/bootstrap.
 No Microsoft sample movies or scene content, no Microsoft core fonts.
 No Ollama or local model anywhere in the image or the deploy scripts. `deploy/recover.sh` asks for the key once
 (hidden input) and keeps it in `~/.secondtake/model-api-key` (mode 600, outside the repository).
-CI (`demo-e2e`) reads the key from the repository secret `MODEL_API_KEY`.
+CI:
+- `demo-e2e` calls the real Meta API and needs the Actions secret `MODEL_API_KEY`
+  (GitHub → Settings → Secrets and variables → Actions → New repository secret). A person adds it in the GitHub UI;
+  the value is never written to the repository, logs or reports. Without it `demo-e2e` fails with "MODEL_API_KEY is not set"
+  and the T11 demo (Mac + tunnel) cannot take a real script either.
+- `chain-e2e` (op chains on the real engine) and `image-build` (Docker image, dummy key) need no secret and no network to Meta.
 
 ## Live check of the Meta API (optional, one request)
     python3 scripts/secondtake-live-smoke.py        # reads MODEL_API_KEY from the environment or ./.env

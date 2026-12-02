@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from secondtake import nlu
-from secondtake.plan import EditError, plan_report, supported_examples
+from secondtake.plan import EditError, plan_script, supported_examples
 from secondtake.scene import load
 
 HERE = Path(__file__).resolve().parent
@@ -119,7 +119,7 @@ def _job(jid: str):
     try:
         job["stage"] = "распознаю команду (модель)"
         try:
-            params, raw = nlu.parse(job["command"], CFG)
+            script, raw = nlu.parse(job["command"], CFG)
         except (nlu.MissingApiKey, nlu.ProviderError) as e:  # message only: no traceback, no key
             job.update(status="ошибка", error={"problems": [f"модель недоступна: {e}"], "examples": []})
             return
@@ -128,9 +128,9 @@ def _job(jid: str):
                                                      "examples": supported_examples(MANIFEST)}, model=e.raw)
             return
         job["model"] = raw
-        job["params"] = {k: (str(v) if v is not None else None) for k, v in params.__dict__.items()}
+        job["params"] = [{k: (str(v) if v is not None else None) for k, v in b.__dict__.items()} for b in script.beats]
         try:
-            rep = plan_report(params, MANIFEST)
+            rep = plan_script(script, MANIFEST)
         except EditError as e:
             job.update(status="не применено", error={"problems": e.problems, "examples": e.examples})
             return

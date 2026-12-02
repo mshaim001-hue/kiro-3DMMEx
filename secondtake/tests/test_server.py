@@ -36,7 +36,8 @@ def srv(tmp_path, monkeypatch):
     from secondtake import nlu
     real_parse = nlu.parse
     server.real_parse = real_parse
-    fake_llm = lambda prompt: {"supported": True, "actor": "куб", "behind": "колонна", "pause_s": 2.25}
+    fake_llm = lambda prompt: {"supported": True, "unsupported_reason": None,
+                               "beats": [{"actor": "куб", "behind": "колонна", "pause_s": 2.25}]}
     monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real_parse("за колонной 2,25", cfg, llm=fake_llm))
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()

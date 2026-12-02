@@ -230,3 +230,85 @@ def predict(track: Track, ops: list[str]) -> Track:
         else:
             raise ValueError(op)
     return out
+# ---- Script plan: an ordered list of beats (each beat is one EditParams) -> one op list for one engine run ----
+MAX_BEATS = 3
+
+
+@dataclass(frozen=True)
+class ScriptPlan:
+    beats: tuple  # tuple[EditParams, ...], in script order
+
+
+def _span(op: str, actor: Actor) -> tuple[int, int]:
+    """Frames of the ORIGINAL timeline an op touches: [start, end]. Open-ended move runs to the actor's last frame."""
+    kind, *r = op.split(":")
+    if kind == "move":
+        f1, f2 = int(r[2]), int(r[3])
+        return f1, (actor.last_frame if f2 < 0 else f2)
+    f = int(r[2])
+    return f, f
+
+
+def _shift(op: str, d: int) -> str:
+    """Move an op into the edited timeline: earlier waits of the same actor delayed everything after them by d frames."""
+    if d == 0:
+        return op
+    kind, *r = op.split(":")
+    if kind == "move":
+        r[2] = str(int(r[2]) + d)
+        if int(r[3]) >= 0:
+            r[3] = str(int(r[3]) + d)
+    else:
+        r[2] = str(int(r[2]) + d)
+    return ":".join([kind, *r])
+
+
+def plan_script(script: ScriptPlan, manifest: Manifest) -> Report:
+    """Validate every beat with plan_report (original-timeline times), check order, merge into one op list.
+    Times in every beat are seconds of the ORIGINAL take. Beats of one actor must not overlap and must follow the
+    script order; ops of later beats are moved by the frames earlier waits of that actor inserted (see predict).
+    Raises EditError listing the problems of all beats; nothing is partially applied."""
+    ex = supported_examples(manifest)
+    beats = script.beats
+    if not beats:
+        raise EditError(["в сценарии нет ни одного поддерживаемого действия"], ex)
+    if len(beats) > MAX_BEATS:
+        raise EditError([f"в сценарии {len(beats)} действий, за один дубль поддерживается не больше {MAX_BEATS}"], ex)
+    problems: list[str] = []
+    reports = []
+    for i, b in enumerate(beats, 1):
+        try:
+            reports.append(plan_report(b, manifest))
+        except EditError as e:
+            problems += [f"действие {i}: {p}" if len(beats) > 1 else p for p in e.problems]
+            reports.append(None)
+    if problems:
+        raise EditError(problems, ex)
+    actors = {a.name.lower(): a for a in manifest.actors}
+    end_of: dict[str, int] = {}      # actor -> last original frame used by earlier beats
+    inserted: dict[str, int] = {}    # actor -> frames inserted by earlier waits
+    ops: list[str] = []
+    applied: list[str] = []
+    warnings: list[str] = []
+    for i, (b, rep) in enumerate(zip(beats, reports), 1):
+        a = actors[b.actor.lower()]
+        spans = [_span(o, a) for o in rep.ops]
+        start, end = min(s for s, _ in spans), max(e for _, e in spans)
+        if a.name in end_of and start < end_of[a.name]:
+            problems.append(f"действие {i} начинается в кадре {start}, раньше конца предыдущего действия "
+                            f"этого актёра (кадр {end_of[a.name]}): действия должны идти по времени и не пересекаться")
+        end_of[a.name] = max(end_of.get(a.name, 0), end)
+        d = inserted.get(a.name, 0)
+        ops += [_shift(o, d) for o in rep.ops]
+        inserted[a.name] = d + sum(int(o.split(":")[4]) for o in rep.ops if o.startswith("wait:"))
+        pre = f"Действие {i}: " if len(beats) > 1 else ""
+        applied += [pre + line for line in rep.applied]
+        warnings += [w for w in rep.warnings if not w.startswith("длина сцены")]
+    if problems:
+        raise EditError(problems, ex)
+    if manifest.motion_end_frame is not None and manifest.scene_last_frame is not None:
+        cut = manifest.motion_end_frame + max(inserted.values(), default=0) - manifest.scene_last_frame
+        if cut > 0:
+            warnings.append(f"длина сцены фиксирована ({manifest.scene_last_frame} кадров): последние {cut} "
+                            f"кадров движения не войдут в дубль")
+    return Report(ops, applied, warnings)

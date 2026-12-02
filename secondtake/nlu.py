@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
 
-from secondtake.plan import EditParams
+from secondtake.plan import EditParams, MAX_BEATS, ScriptPlan
 from secondtake.scene import canonical
 
 DEFAULT_API_BASE = "https://api.meta.ai/v1"
@@ -19,15 +19,18 @@ REASONING_EFFORT = "low"  # "none" is rejected by Muse models (HTTP 400); see .k
 MAX_TOKENS = 4096  # reasoning tokens count toward this limit
 _NUM = {"type": ["number", "null"]}
 _STR = {"type": ["string", "null"]}
-RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {"name": "edit_params", "schema": {
+_BEAT_FIELDS = ("actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_at_s", "keep_until_s", "peek")
+_BEAT = {"type": "object",
+         "properties": {"actor": _STR, "behind": _STR, "behind_from_s": _NUM, "behind_to_s": _NUM, "pause_s": _NUM,
+                        "pause_at_s": _NUM, "keep_until_s": _NUM,
+                        "peek": {"type": ["string", "null"], "enum": ["left", "right", None]}},
+         "required": list(_BEAT_FIELDS), "additionalProperties": False}
+# One beat = one EditParams. No recursion ($ref) and no maxItems: the beat limit is enforced in code.
+RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {"name": "script_plan", "schema": {
     "type": "object",
-    "properties": {"supported": {"type": "boolean"}, "actor": _STR, "behind": _STR, "behind_from_s": _NUM,
-                   "behind_to_s": _NUM, "pause_s": _NUM, "pause_at_s": _NUM, "keep_until_s": _NUM,
-                   "peek": {"type": ["string", "null"], "enum": ["left", "right", None]},
+    "properties": {"supported": {"type": "boolean"}, "beats": {"type": "array", "items": _BEAT},
                    "unsupported_reason": _STR},
-    "required": ["supported", "actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_at_s",
-                 "keep_until_s", "peek", "unsupported_reason"],
-    "additionalProperties": False}}}
+    "required": ["supported", "beats", "unsupported_reason"], "additionalProperties": False}}}
 DEFAULT_MODEL = "muse-ember-1.0"
 class MissingApiKey(RuntimeError):
     pass
@@ -40,39 +43,40 @@ def api_base() -> str:
 def model_name() -> str:
     return os.environ.get("MUSE_MODEL") or DEFAULT_MODEL
 
-FIELDS = ("actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_at_s", "keep_until_s", "peek")
 
 
 def _prompt(command: str, cfg: dict) -> str:
     actors = ", ".join(a["name"] for a in cfg["actors"])
     obstacles = ", ".join(o["name"] for o in cfg["obstacles"] if o["occlusion_verified"]) or "нет"
-    return f"""Ты переводишь сценарий или режиссёрскую правку для короткой 3D-сцены в JSON. Отвечай только JSON.
+    return f"""Ты переводишь сценарий (одно или несколько предложений) для короткой 3D-сцены в JSON. Отвечай только JSON.
 Сцена: актёры: {actors}. Объекты, за которыми можно пройти: {obstacles}. Камера фиксирована.
-Поддерживаются только такие правки:
-- пройти за объектом (behind = имя объекта; behind_from_s = с какой секунды, если сказано);
+Сценарий разбей на упорядоченные биты (beats) в порядке времени. Один бит = одно действие актёра.
+В бит попадают только действия из словаря сцены:
+- пройти за объектом (behind = имя объекта; behind_from_s / behind_to_s = секунды от начала, если сказаны);
 - пауза/замереть на N секунд (pause_s = N; pause_at_s = через сколько секунд от начала, если сказано);
+- выглянуть слева/справа из-за объекта (peek = "left" | "right");
 - «начало оставь как есть» без числа не задаёт ничего.
-Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается.
+Все времена считай от начала исходного дубля, а не от конца предыдущего бита.
+Не больше {MAX_BEATS} битов. Если действий больше, ставь supported=false и объясни это в unsupported_reason.
+Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
+если в сценарии есть хоть одна неподдерживаемая часть, ставь supported=false, beats=[] и объясни её в unsupported_reason.
 Схема ответа:
-{{"supported": true|false, "actor": строка|null, "behind": строка|null, "behind_from_s": число|null,
+{{"supported": true|false, "beats": [{{"actor": строка|null, "behind": строка|null, "behind_from_s": число|null,
  "behind_to_s": число|null, "pause_s": число|null, "pause_at_s": число|null, "keep_until_s": число|null,
- "peek": "left"|"right"|null, "unsupported_reason": строка|null}}
+ "peek": "left"|"right"|null}}], "unsupported_reason": строка|null}}
 Числа пиши цифрами с точкой: «полторы» = 1.5, «две с четвертью» = 2.25.
-Каждое числовое поле заполняй только числом, которое прямо сказано в правке; иначе null.
+Каждое числовое поле заполняй только числом, которое прямо сказано в сценарии; иначе null.
 Пауза «там», «за ним» без времени означает паузу за объектом: pause_at_s = null.
 «Постой», «замри», «подожди», «остановись» — это пауза. «Уйди за», «спрячься за», «пройди за» — это behind.
-Если в правке есть хоть одна неподдерживаемая часть, ставь supported=false и объясни её в unsupported_reason.
 Примеры:
-Правка: спрячь куб за колонной
-{{"supported": true, "actor": "куб", "behind": "колонна", "behind_from_s": null, "behind_to_s": null, "pause_s": null, "pause_at_s": null, "keep_until_s": null, "peek": null, "unsupported_reason": null}}
-Правка: через 3 секунды пусть куб подождёт 2 секунды
-{{"supported": true, "actor": "куб", "behind": null, "behind_from_s": null, "behind_to_s": null, "pause_s": 2, "pause_at_s": 3, "keep_until_s": null, "peek": null, "unsupported_reason": null}}
-Правка: поверни камеру влево
-{{"supported": false, "actor": null, "behind": null, "behind_from_s": null, "behind_to_s": null, "pause_s": null, "pause_at_s": null, "keep_until_s": null, "peek": null, "unsupported_reason": "камера фиксирована"}}
-Правка: {command}
+Сценарий: спрячь куб за колонной
+{{"supported": true, "beats": [{{"actor": "куб", "behind": "колонна", "behind_from_s": null, "behind_to_s": null, "pause_s": null, "pause_at_s": null, "keep_until_s": null, "peek": null}}], "unsupported_reason": null}}
+Сценарий: Куб идёт как обычно. Через 3 секунды он замирает на 2 секунды. Потом, на 8 секунде, замирает ещё на 1 секунду.
+{{"supported": true, "beats": [{{"actor": "куб", "behind": null, "behind_from_s": null, "behind_to_s": null, "pause_s": 2, "pause_at_s": 3, "keep_until_s": null, "peek": null}}, {{"actor": "куб", "behind": null, "behind_from_s": null, "behind_to_s": null, "pause_s": 1, "pause_at_s": 8, "keep_until_s": null, "peek": null}}], "unsupported_reason": null}}
+Сценарий: поверни камеру влево
+{{"supported": false, "beats": [], "unsupported_reason": "камера фиксирована"}}
+Сценарий: {command}
 """
-
-
 def _extract_json(text: str) -> dict:
     t = (text or "").strip()
     m = re.search(r"```(?:json)?\s*(.*?)```", t, re.S)
@@ -150,37 +154,46 @@ class Unsupported(Exception):
         self.raw = raw
 
 
-def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[EditParams, dict]:
-    """Returns (params, raw model JSON). Raises Unsupported when the model flags the note as out of vocabulary."""
+def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[ScriptPlan, dict]:
+    """Returns (ScriptPlan, raw model JSON). Raises Unsupported when the model flags the script as out of vocabulary,
+    returns no beats, returns more than MAX_BEATS, or when a number stated in the script was not used."""
     raw = llm(_prompt(command, cfg))
     if not raw.get("supported", True):
-        raise Unsupported(raw.get("unsupported_reason") or "правка вне словаря", raw)
-    # Grounding: a number the model returned is kept only if the note actually states it.
+        raise Unsupported(raw.get("unsupported_reason") or "сценарий вне словаря", raw)
+    beats = raw.get("beats")
+    if not isinstance(beats, list) or not beats:
+        raise Unsupported("в сценарии не найдено поддерживаемых действий", raw)
+    if len(beats) > MAX_BEATS:
+        raise Unsupported(f"в сценарии {len(beats)} действий, за один дубль поддерживается не больше {MAX_BEATS}", raw)
+    # Grounding: a number the model returned is kept only if the script actually states it (whole text, any beat).
     stated = numbers_in(command)
     dropped = []
-    for k in NUMERIC:
-        v = _dec(raw.get(k))
-        if v is not None and v not in stated:
-            dropped.append(f"{k}={v}")
-            raw[k] = None
+    for i, beat in enumerate(beats, 1):
+        for k in NUMERIC:
+            v = _dec(beat.get(k))
+            if v is not None and v not in stated:
+                dropped.append(f"beat{i}.{k}={v}" if len(beats) > 1 else f"{k}={v}")
+                beat[k] = None
     raw["_dropped_unstated_numbers"] = dropped
-    # Reverse grounding: a number stated in the note must end up in some field; otherwise part of the note was
-    # silently ignored (e.g. a pause dropped) and the edit is refused instead of applying half of it.
-    used = {_dec(raw.get(k)) for k in NUMERIC} - {None}
+    # Reverse grounding: a number stated in the script must end up in some field of some beat; otherwise part of the
+    # script was silently ignored and the edit is refused instead of applying half of it.
+    used = {_dec(b.get(k)) for b in beats for k in NUMERIC} - {None}
     unused = sorted(stated - used)
     if unused:
-        raise Unsupported("не удалось однозначно понять часть команды с числом "
+        raise Unsupported("не удалось однозначно понять часть сценария с числом "
                           + ", ".join(str(u).replace(".", ",") for u in unused)
                           + "; сформулируйте, например: «замри за колонной на 2,25 секунды»", raw)
-    actor = canonical(raw.get("actor"), cfg, "actors") or cfg["actors"][0]["name"]
-    params = EditParams(
-        actor=actor,
-        keep_until_s=_dec(raw.get("keep_until_s")) or Decimal(0),
-        pause_at_s=_dec(raw.get("pause_at_s")),
-        pause_s=_dec(raw.get("pause_s")),
-        behind=canonical(raw.get("behind"), cfg, "obstacles"),
-        behind_from_s=_dec(raw.get("behind_from_s")),
-        behind_to_s=_dec(raw.get("behind_to_s")),
-        peek=raw.get("peek"),
-    )
-    return params, raw
+    out = []
+    for beat in beats:
+        actor = canonical(beat.get("actor"), cfg, "actors") or cfg["actors"][0]["name"]
+        out.append(EditParams(
+            actor=actor,
+            keep_until_s=_dec(beat.get("keep_until_s")) or Decimal(0),
+            pause_at_s=_dec(beat.get("pause_at_s")),
+            pause_s=_dec(beat.get("pause_s")),
+            behind=canonical(beat.get("behind"), cfg, "obstacles"),
+            behind_from_s=_dec(beat.get("behind_from_s")),
+            behind_to_s=_dec(beat.get("behind_to_s")),
+            peek=beat.get("peek"),
+        ))
+    return ScriptPlan(tuple(out)), raw

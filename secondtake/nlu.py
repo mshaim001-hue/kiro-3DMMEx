@@ -8,14 +8,25 @@ from __future__ import annotations
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
 
 from secondtake.plan import EditParams
 from secondtake.scene import canonical
 
-LLM_URL = os.environ.get("SECONDTAKE_LLM_URL", "http://localhost:11434")
-LLM_MODEL = os.environ.get("SECONDTAKE_LLM_MODEL", "qwen2.5:7b")
+DEFAULT_API_BASE = "https://api.meta.ai/v1"
+DEFAULT_MODEL = "muse-spark-1.3"
+class MissingApiKey(RuntimeError):
+    pass
+class ProviderError(RuntimeError):
+    pass
+def api_key() -> str:
+    return os.environ.get("MODEL_API_KEY", "").strip()
+def api_base() -> str:
+    return (os.environ.get("MODEL_API_BASE") or DEFAULT_API_BASE).rstrip("/")
+def model_name() -> str:
+    return os.environ.get("MUSE_MODEL") or DEFAULT_MODEL
 
 FIELDS = ("actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_at_s", "keep_until_s", "peek")
 
@@ -23,7 +34,7 @@ FIELDS = ("actor", "behind", "behind_from_s", "behind_to_s", "pause_s", "pause_a
 def _prompt(command: str, cfg: dict) -> str:
     actors = ", ".join(a["name"] for a in cfg["actors"])
     obstacles = ", ".join(o["name"] for o in cfg["obstacles"] if o["occlusion_verified"]) or "нет"
-    return f"""Ты переводишь режиссёрскую правку для короткой 3D-сцены в JSON. Отвечай только JSON.
+    return f"""Ты переводишь сценарий или режиссёрскую правку для короткой 3D-сцены в JSON. Отвечай только JSON.
 Сцена: актёры: {actors}. Объекты, за которыми можно пройти: {obstacles}. Камера фиксирована.
 Поддерживаются только такие правки:
 - пройти за объектом (behind = имя объекта; behind_from_s = с какой секунды, если сказано);
@@ -50,14 +61,42 @@ def _prompt(command: str, cfg: dict) -> str:
 """
 
 
-def _call_llm(prompt: str, timeout: float = 120) -> dict:
-    body = json.dumps({"model": LLM_MODEL, "prompt": prompt, "format": "json", "stream": False,
-                       "options": {"temperature": 0}}).encode()
-    req = urllib.request.Request(f"{LLM_URL}/api/generate", data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(json.loads(r.read())["response"])
-
-
+def _extract_json(text: str) -> dict:
+    t = (text or "").strip()
+    m = re.search(r"```(?:json)?\s*(.*?)```", t, re.S)
+    if m:
+        t = m.group(1).strip()
+    if not t.startswith("{"):
+        i, j = t.find("{"), t.rfind("}")
+        if 0 <= i < j:
+            t = t[i:j + 1]
+    try:
+        out = json.loads(t)
+    except ValueError:
+        raise ProviderError("модель вернула не JSON")
+    if not isinstance(out, dict):
+        raise ProviderError("модель вернула не объект JSON")
+    return out
+def _call_llm(prompt: str, timeout: float = 60) -> dict:
+    key = api_key()
+    if not key:
+        raise MissingApiKey("не задан MODEL_API_KEY: укажите ключ Meta API в окружении (см. .env.example)")
+    body = json.dumps({"model": model_name(), "temperature": 0,
+                       "messages": [{"role": "user", "content": prompt}]}).encode()
+    req = urllib.request.Request(f"{api_base()}/chat/completions", data=body, method="POST",
+                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise ProviderError(f"Meta API: HTTP {e.code}" + (" (проверьте MODEL_API_KEY)" if e.code in (401, 403) else ""))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise ProviderError(f"Meta API недоступен: {type(e).__name__}")
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError):
+        raise ProviderError("Meta API: неожиданный формат ответа")
+    return _extract_json(content)
 def _dec(v):
     if v is None or v == "":
         return None

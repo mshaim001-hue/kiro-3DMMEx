@@ -189,11 +189,7 @@ class H(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self._send(200, (HERE / "web/index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/healthz":  # readiness: original take rendered (server only listens after it) + model reachable
-            try:
-                urllib.request.urlopen(f"{nlu.LLM_URL}/api/tags", timeout=3).read()
-                llm = True
-            except Exception:
-                llm = False
+            llm = bool(nlu.api_key())  # key configured; no network call per probe
             ok = llm and bool(ORIGINAL)
             return self._send(200 if ok else 503, {"ready": ok, "engine": bool(ORIGINAL), "llm": llm,
                                                    "busy": STATE["active"] is not None,

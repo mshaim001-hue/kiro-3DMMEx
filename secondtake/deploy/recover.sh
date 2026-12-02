@@ -7,6 +7,8 @@
 # network is still needed for takes):
 #   bash /Volumes/<USB>/second-take/repo/secondtake/deploy/recover.sh --from-usb /Volumes/<USB>/second-take
 # Options: --local-only  stop after the local /healthz (no tunnel)
+#          --build       build the image from this checkout instead of pulling the pinned one (image.lock). Use it while
+#                        image.lock points to an image older than this branch (v0.3.0 still bundles Ollama).
 #
 # 1. Docker Desktop: find it, start it if needed, wait for the daemon.
 # 2. Pull the pinned image (secondtake/deploy/image.lock), start the app on 127.0.0.1:8080 via up.sh,
@@ -21,12 +23,13 @@
 #    /healthz at the address in secondtake/deploy/public-url.txt.
 # Re-running replaces the two fixed-name containers; it never creates duplicates.
 set -uo pipefail
-USB=""; LOCAL_ONLY=0
+USB=""; LOCAL_ONLY=0; BUILD=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --from-usb) USB="${2:-}"; shift 2 || { echo "--from-usb <путь>"; exit 2; } ;;
     --local-only) LOCAL_ONLY=1; shift ;;
-    *) echo "неизвестный параметр: $1 (есть --from-usb <путь>, --local-only)"; exit 2 ;;
+    --build) BUILD=1; shift ;;
+    *) echo "неизвестный параметр: $1 (есть --from-usb <путь>, --local-only, --build)"; exit 2 ;;
   esac
 done
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -88,6 +91,8 @@ if [ -n "$USB" ]; then
     step "загружен $ref (слои $(layers "$ref" | cut -c1-12))"
   done < "$USB/images/IMAGES.tsv"
   export SECONDTAKE_PULL=never
+elif [ "$BUILD" = 1 ]; then
+  step "--build: образ соберётся из этого каталога (первый раз ~5-10 минут)"
 elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   if ! docker pull -q "$IMAGE" >/dev/null 2>"$STATE/pull.err"; then
     if grep -qiE "denied|unauthorized|authentication" "$STATE/pull.err"; then
@@ -104,7 +109,7 @@ elif ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     fi
   fi
 fi
-step "образ скачан"
+[ "$BUILD" = 1 ] && step "образ будет собран up.sh" || step "образ скачан"
 # --- 2b. Meta API key (no local LLM) ---------------------------------------------------------------------
 KEYFILE="${SECONDTAKE_KEY_FILE:-$STATE/model-api-key}"
 if [ -z "${MODEL_API_KEY:-}" ] && [ -s "$KEYFILE" ]; then MODEL_API_KEY="$(cat "$KEYFILE")"; fi
@@ -117,8 +122,10 @@ if [ -z "${MODEL_API_KEY:-}" ]; then
 fi
 export MODEL_API_KEY
 running="$(docker inspect -f '{{.State.Running}} {{.Image}}' secondtake 2>/dev/null || true)"
-want="$(docker image inspect -f '{{.Id}}' "$IMAGE")"
-if [ "$running" = "true $want" ] && curl -fsS -m 5 http://127.0.0.1:8080/healthz 2>/dev/null | grep -q '"ready": true'; then
+want="$(docker image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
+if [ "$BUILD" = 1 ]; then
+  bash "$ROOT/secondtake/deploy/up.sh" 8080 || fail "сборка или запуск не удались (docker logs secondtake)"
+elif [ "$running" = "true $want" ] && curl -fsS -m 5 http://127.0.0.1:8080/healthz 2>/dev/null | grep -q '"ready": true'; then
   step "приложение уже работает с этим образом"
 else
   SECONDTAKE_IMAGE="$IMAGE" bash "$ROOT/secondtake/deploy/up.sh" 8080 || fail "приложение не поднялось (docker logs secondtake)"

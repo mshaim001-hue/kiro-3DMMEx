@@ -39,6 +39,21 @@ CI:
 Prints status, model name and the parsed beats only. If it fails with `CERTIFICATE_VERIFY_FAILED`, your Python has no
 CA bundle (python.org builds on macOS: run "Install Certificates.command", or use Homebrew's python3). Docker is not affected.
 
+## Modern take (post step)
+After the engine renders the raw `take.mp4` (retro, unchanged), `secondtake/post.py` makes `take-modern.mp4`:
+ffmpeg 2x Lanczos upscale, light unsharp and colour, constant 30 fps (CPU only, no GPU). The `.3mm` and the engine are not touched.
+With `MODEL_API_KEY` one key frame is also restyled by Muse Image (`MUSE_IMAGE_MODEL`, default `muse-image-1.0`,
+`POST /v1/images/edits`, about 10 s, $0.01) and shown as a poster. If ffmpeg or the Image API fails, the job still succeeds
+with what exists; the UI shows `modern: ffmpeg only` or `modern: unavailable`. `SECONDTAKE_MODERN_IMAGE=0` skips Image.
+In the page the result has two players: «Дубль» (retro) and «Современный»; the ZIP also contains `take-modern.mp4` and the poster.
+API: `job.files.mp4` (raw), `job.files.modern_mp4`, `job.files.poster`, `job.modern.status`.
+One image request per take, nothing else is sent to Meta (no video).
+
+## Public demo through a tunnel (Mac)
+See `deploy/MAC.md`. Short version: `export MODEL_API_KEY=...; bash secondtake/deploy/recover.sh --build`
+(asks once for the Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.
+One render at a time (a second visitor sees «движок занят»). Not run on a Mac yet; CI covers the image and the engine.
+
 ## Tests
     python3 -m pytest -q secondtake/tests
 

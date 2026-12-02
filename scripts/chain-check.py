@@ -30,21 +30,18 @@ for f in sorted(orig):
     worst = max(worst, err)
     if err > 2e-3:
         bad.append((f, w, g))
-# explicit wait-shift assertions on the engine output, in terms of the ORIGINAL track
-shift = 0
-waits = []
+# explicit hold assertions on the engine output: ops are already in the edited timeline, so a wait:F:N means
+# the actor stands exactly where it was at frame F during frames F+1..F+N
+checked = 0
 for op in ops:
     k, *r = op.split(":")
-    if k == "wait":
-        f, n = int(r[2]) + shift, int(r[3])   # f already in the edited timeline
-        waits.append((f, n))
-        shift += n
-checked = 0
-for f, n in waits:
-    held = got[f]
-    for k in range(1, n + 1):  # actor stands still for n frames after f
-        if got[f + k] != held and not (got[f + k] and held and max(abs(a - b) for a, b in zip(got[f + k], held)) < 2e-3):
-            bad.append((f + k, "held", got[f + k]))
+    if k != "wait":
+        continue
+    f, n = int(r[2]), int(r[3])
+    for j in range(1, n + 1):
+        a, b = got.get(f), got.get(f + j)
+        if a is None or b is None or max(abs(x - y) for x, y in zip(a, b)) > 2e-3:
+            bad.append((f + j, "held", b))
         checked += 1
 print(f"ops={ops}")
 print(f"frames compared={len(orig)} max_abs_error={worst:.5f} wait_frames_checked={checked} mismatches={len(bad)}")

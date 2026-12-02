@@ -9,7 +9,8 @@
   h1 { font-size: 22px; margin: 0 0 4px; }
   .muted { color: #666; font-size: 13px; }
   form { display: flex; gap: 8px; margin: 16px 0 6px; }
-  input[type=text] { flex: 1; font-size: 16px; padding: 8px 10px; }
+  form { align-items: flex-start; }
+  textarea { flex: 1; font: inherit; font-size: 16px; padding: 8px 10px; min-height: 96px; resize: vertical; }
   button { font-size: 16px; padding: 8px 16px; }
   .takes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
   video { width: 100%; background: #000; image-rendering: pixelated; }
@@ -22,9 +23,9 @@
 </head>
 <body>
 <h1>Second Take</h1>
-<div class="muted">Режиссёрская правка обычной фразой → 3D Movie Maker (порт 3DMMEx) пересъёмает дубль в своём движке.</div>
+<div class="muted">Сценарий или режиссёрская правка обычными словами → 3D Movie Maker (порт 3DMMEx) пересъёмает дубль в своём движке.</div>
 <div class="muted" id="camera"></div><div class="muted" id="timeout"></div>
-<form id="f"><input type="text" id="cmd" placeholder="Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды" autocomplete="off"><button id="go">Пересъёмка</button></form>
+<form id="f"><textarea id="cmd" rows="4" maxlength="4000" aria-label="Сценарий" placeholder="Сценарий или правка. Например: пусть куб пройдёт за колонной и замрёт там на полторы секунды"></textarea><button id="go">Снять дубль</button></form>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="result"></div>
 <div class="takes">
@@ -51,6 +52,7 @@ fetch('/api/scene').then(r => r.json()).then(s => {
   document.querySelectorAll('li.ex').forEach(li => li.onclick = () => { $('cmd').value = li.textContent; });
   busyPoll();
 });
+$('cmd').onkeydown = ev => { if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) $('f').requestSubmit(); };
 $('f').onsubmit = async ev => {
   ev.preventDefault();
   const command = $('cmd').value.trim(); if (!command) return;
@@ -65,7 +67,7 @@ $('f').onsubmit = async ev => {
     for (;;) {
       const j = await (await fetch('/api/job/' + body.id)).json();
       const sec = Math.round((Date.now() - t0) / 1000);
-      $('status').textContent = j.stage ? `Идёт пересъёмка: ${j.stage} · ${sec} с` : `${j.status} · ${j.seconds_total} с`;
+      $('status').textContent = j.stage ? `Идёт съёмка дубля: ${j.stage} · ${sec} с` : `${j.status} · ${j.seconds_total} с`;
       if (['готово', 'не применено', 'ошибка'].includes(j.status)) { show(j); break; }
       await new Promise(res => setTimeout(res, 1000));
     }

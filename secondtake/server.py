@@ -223,7 +223,7 @@ class H(BaseHTTPRequestHandler):
         if n > 4000:
             return self._send(413, {"error": "слишком длинная команда"})
         try:
-            command = str(json.loads(self.rfile.read(n) or b"{}").get("command", "")).strip()[:500]
+            command = str(json.loads(self.rfile.read(n) or b"{}").get("command", "")).strip()[:4000]  # script (textarea); API field stays "command"
         except json.JSONDecodeError:
             return self._send(400, {"error": "ожидается JSON"})
         if not command:

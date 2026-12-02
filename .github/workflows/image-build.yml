@@ -1,5 +1,6 @@
 name: image-build
-# Build and test the deployable image on x86_64 and arm64 (GitHub-hosted runners, build/test only).
+# Build and test the deployable image on x86_64 and arm64 (GitHub-hosted runners, build/test only, no push).
+# The text model is the Meta API; this job uses a dummy key, so no network call to Meta is made.
 on:
   workflow_dispatch:
 permissions:
@@ -12,6 +13,8 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    env:
+      MODEL_API_KEY: dummy-not-a-real-key
     steps:
       - uses: actions/checkout@v4
       - name: Host
@@ -28,11 +31,27 @@ jobs:
       - name: Fresh container = cold start (image already built)
         run: |
           docker rm -f secondtake >/dev/null; t0=$(date +%s.%N)
-          docker run -d --name secondtake --restart unless-stopped -p 8080:7860 secondtake >/dev/null
+          docker run -d --name secondtake --restart unless-stopped -p 8080:7860 -e MODEL_API_KEY secondtake >/dev/null
           until curl -fsS localhost:8080/healthz >/dev/null 2>&1; do sleep 0.5; done
           echo "cold start (new container -> ready): $(python3 -c "import time;print(round(time.time()-$t0,1))") s"
-      - name: Pause 2.25 s command
-        run: scripts/demo-e2e.sh http://localhost:8080 out "Куб, уйди за столб и постой за ним 2,25 секунды"
+      - name: No Ollama in the image; healthz ready with a dummy key
+        run: |
+          mkdir -p out
+          curl -fsS localhost:8080/healthz | tee out/healthz.json; echo
+          grep -q '"ready": true' out/healthz.json
+          docker exec secondtake sh -c '! command -v ollama && [ ! -e /usr/local/lib/ollama ] && [ ! -e /opt/ollama ]'
+          docker exec secondtake sh -c 'env | grep -ciE "ollama|SECONDTAKE_LLM" || true'
+          curl -fsS localhost:8080/api/scene | python3 -c 'import json,sys;j=json.load(sys.stdin);print(j["title"], j["fps"], "original:", j["original"]["mp4"])'
+      - name: Without a key the app starts, reports not ready, and a take fails with a clear message
+        run: |
+          docker rm -f secondtake >/dev/null
+          docker run -d --name secondtake -p 8080:7860 secondtake >/dev/null
+          for i in $(seq 1 120); do curl -sS localhost:8080/api/scene >/dev/null 2>&1 && break; sleep 1; done
+          code=$(curl -s -o out/healthz-nokey.json -w '%{http_code}' localhost:8080/healthz); echo "healthz without key: $code"; cat out/healthz-nokey.json; echo
+          [ "$code" = 503 ]
+          id=$(curl -fsS -X POST localhost:8080/api/take -H 'Content-Type: application/json' -d '{"command":"куб за колонной"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
+          for i in $(seq 1 60); do s=$(curl -fsS localhost:8080/api/job/$id); echo "$s" | grep -qE '"status": "(готово|не применено|ошибка)"' && break; sleep 1; done
+          echo "$s" | python3 -c 'import json,sys;j=json.load(sys.stdin);print(j["status"], j["error"]["problems"]);assert j["status"]=="ошибка" and "MODEL_API_KEY" in j["error"]["problems"][0] and "Traceback" not in j["error"]["problems"][0]'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

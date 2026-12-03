@@ -1,2 +1,2 @@
-# Second Take image used by recover.sh (publish-image run 47086510823, v0.8.1: amd64 + arm64, billboard actor 4x4 + Muse wall in the engine + modern keyframes + remap, no Ollama; verified offline)
-ghcr.io/mshaim001-hue/second-take:v0.8.1@sha256:95c10267ae54cf808a3e2fc5a10c2cb807474e69f977ff095fb1f14f80386c33
+# Second Take image used by recover.sh (publish-image run 47134502898, v0.9.0: amd64 + arm64, столб + modern composite + billboard actor + Muse wall in the engine + remap, no Ollama; verified offline)
+ghcr.io/mshaim001-hue/second-take:v0.9.0@sha256:b997a8b2cda224c94bed37db14124701e272f98bfce39bac5139e759b0d13391

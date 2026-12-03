@@ -44,7 +44,7 @@ def test_degraded_with_two_requests_and_key_not_leaked(tmp_path, monkeypatch):
     res = assets.run({"actor": "заяц", "object": "дерево"}, "Заяц уходит за дерево", tmp_path, urlopen=img_ok(calls))
     assert res["status"] == "degraded" and set(res["files"]) == {"concept_bg", "concept_actor"}
     assert [c[0].rsplit("/", 1)[1] for c in calls] == ["generations", "generations"] and len(calls) == 2
-    assert "дерево" in calls[0][1]["prompt"] and "заяц" in calls[1][1]["prompt"]
+    assert "дерево" in calls[0][1]["prompt"] and "заяц" in calls[1][1]["prompt"]  # an explicit label is honoured
     assert calls[0][1]["model"] == "muse-image-1.0" and calls[0][1]["size"] == "1792x1024"
     assert (tmp_path / res["files"]["concept_bg"]).read_bytes() == b"IMG"
     assert "secret-xyz" not in json.dumps({k: v for k, v in res.items()})

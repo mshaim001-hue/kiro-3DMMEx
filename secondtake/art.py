@@ -141,6 +141,11 @@ def cutout_rgb(raw: bytes, w: int, h: int, pal: Palette, tol: float = 48.0, bits
                                              for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
             if near_bg:
                 img.px[y][x] = TRANSPARENT
+    # stand on the floor: move the picture down so the lowest opaque row is the last row (feet at the route point)
+    rows = [y for y in range(h) if any(v != TRANSPARENT for v in img.px[y])]
+    if rows and rows[-1] < h - 1:
+        d = h - 1 - rows[-1]
+        img.px = [bytearray(w) for _ in range(d)] + img.px[: h - d]
     return img
 
 

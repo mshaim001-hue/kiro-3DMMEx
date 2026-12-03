@@ -16,7 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from secondtake import nlu, post
 
-WALL_DITHER = 28.0  # Bayer amplitude (levels per channel) for the smooth wall picture
+WALL_DITHER = 14.0  # Bayer amplitude (levels per channel); 8 bands, 20+ is noisy (previews of iteration 1)
+WALL_BITS = 6       # colour buckets before the palette search
 BG_SIZE = (544, 306)  # engine background size (art.BKGD_SIZE); a ready-made crop for a future C++ import path
 
 
@@ -32,14 +33,22 @@ def _clean(x) -> str:
 
 
 def prompts(labels: dict, script: str) -> tuple[str, str]:
-    """(wall prompt, actor prompt). Fixed wording, see .kiro/decisions/005 item 24:
-    wall: big simple shapes, no fine noise (it is quantized to 256 colours at 544x306), calm centre where the column stands;
+    """(wall prompt, actor prompt). Fixed wording, see .kiro/decisions/005 items 25 and 31.
+    wall: the centre strip is EMPTY. The scene draws its own 3D post («столб», the occlusion column) there; a post or tree painted
+          into the picture cannot be aligned with it (height and thickness of generated objects are not controllable) and
+          showed as a brown box over a second object. If the script names another object for 'behind' (a tree), it is painted
+          in the centre instead (the user asked for it);
     actor: one big character on a plain white background, so the background can be cut away."""
-    actor, obj = _clean(labels.get("actor")) or "a cube", _clean(labels.get("object")) or "a column"
+    actor = _clean(labels.get("actor")) or "a cube"
+    obj = _clean(labels.get("object"))   # only set when the script named something that is not the column
+    centre = (f"In the exact centre stands one tall thin {obj}, about 2% of the picture width wide. " if obj else
+              "Keep the middle of the picture simple and open, one continuous landscape with no visible panel or band: just meadow "
+              "and sky there, no pole, no tree, no building, no object, no shadow. ")
     ctx = _clean(script)[:200] if script else ""
-    bg = (f"Stage backdrop for a short low-poly 3D animation, wide 16:9. Setting inspired by this story: {ctx}. "
-          f"Large simple shapes, flat soft colours, smooth gradients, no small noise and no fine detail, no text, no characters. "
-          f"Keep the centre of the picture calm and empty: a tall thin {obj} will be placed there.")
+    bg = (f"Stage backdrop for a short low-poly 3D animation, wide 16:9, soft golden-hour light. Story: {ctx}. {centre}"
+          f"The horizon is at half of the picture height. Warm peach and golden sky (no blue, no grey), open meadow, a few big "
+          f"smooth low-poly hills and soft clouds far away at the sides. Large simple shapes, soft flat colours, smooth gradients, no small noise or fine detail, "
+          f"no text, no characters, no animals.")
     ac = (f"One single character, large and centered, full body: {actor}. Plain solid white background, no ground, no shadow, "
           f"no text, no other objects. Simple bold shapes, flat colours, clear silhouette.")
     return bg, ac
@@ -111,7 +120,7 @@ def decode_rgb(src: Path, w: int = BG_SIZE[0], h: int = BG_SIZE[1], runner=subpr
 def make_bkgd_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
     from secondtake import art
     pal = pal or art.Palette.load(palette_path())
-    img = art.quantize_rgb(decode_rgb(src, runner=runner), *BG_SIZE, pal, dither=WALL_DITHER)
+    img = art.quantize_rgb(decode_rgb(src, runner=runner), *BG_SIZE, pal, bits=WALL_BITS, dither=WALL_DITHER)
     img.save_bmp(dst, pal)
     return dst
 

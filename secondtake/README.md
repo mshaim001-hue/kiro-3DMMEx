@@ -50,7 +50,7 @@ API: `job.files.mp4` (raw), `job.files.modern_mp4`, `job.files.poster`, `job.mod
 One image request per take, nothing else is sent to Meta (no video).
 
 ## Your own names and concept art (stage 2)
-Names outside the scene catalogue are not refused: «заяц» takes the cube slot, «дерево» as a 'behind' object takes the column
+Names outside the scene catalogue are not refused: «заяц» takes the cube slot, «пень»/«дерево» as a 'behind' object takes (the demo word for the column is «столб», an alias of it) the column
 slot (only occlusion-verified obstacles). The page shows «Как поняли» (`job.understood`). Only moves outside the vocabulary
 (jumps, camera, colour...) are refused. When names were remapped and a key is set, Muse Image makes two concept pictures in
 parallel with the render (`job.files.concept_bg`, `concept_actor`, `job.assets.status = degraded`: **not inserted into the engine**,

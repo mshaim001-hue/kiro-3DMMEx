@@ -226,6 +226,25 @@ def test_cutout_bmp_rejects_an_implausible_cutout(tmp_path, monkeypatch):
 
 
 def test_prompts_follow_the_decided_wording():
-    bg, ac = assets.prompts({"actor": "заяц", "object": "дерево"}, "Заяц уходит за дерево")
-    assert "no small noise" in bg and "centre" in bg and "дерево" in bg and "16:9" in bg
+    bg, ac = assets.prompts({"actor": "заяц"}, "Заяц уходит за столб")   # «столб» is the column: no label, empty centre
+    assert "16:9" in bg and "no small noise" in bg and "peach and golden sky" in bg
+    assert "no pole, no tree" in bg and "middle of the picture simple and open" in bg and "no visible panel" in bg
+    assert "strip" not in bg   # a literal strip made the model paint a visible band
     assert "One single character" in ac and "white background" in ac and "no text" in ac and "заяц" in ac
+    bg2, _ = assets.prompts({"actor": "заяц", "object": "дерево"}, "Заяц уходит за дерево")
+    assert "In the exact centre stands one tall thin дерево" in bg2 and "no pole" not in bg2   # a named object is honoured
+
+
+def test_cutout_stands_on_the_floor():
+    w = h = 32
+    raw = bytearray(bytes((255, 255, 255)) * (w * h))
+    for y in range(4, 20):           # a red block with empty rows below it
+        for x in range(12, 20):
+            raw[(y * w + x) * 3: (y * w + x) * 3 + 3] = bytes((200, 30, 30))
+    img = art.cutout_rgb(bytes(raw), w, h, PAL)
+    opaque_rows = [y for y in range(h) if any(v != 0 for v in img.px[y])]
+    assert opaque_rows[-1] == h - 1
+
+
+def test_wall_defaults_are_the_chosen_ones():
+    assert assets.WALL_DITHER == 14.0 and assets.WALL_BITS == 6

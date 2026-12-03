@@ -25,6 +25,6 @@
 - [x] T9 Muse Image (этап 2, degraded): concept_bg + concept_actor по сценарию и labels, параллельно рендеру; в движок не вставляются (decision 005, п. 16)
 - [x] T12 Soft remap актёра/объекта в слоты куб/колонна, label, блок «Как поняли» в UI
 - [x] T10 Modern post (MVP): ffmpeg 2x/unsharp/30 fps CFR → take-modern.mp4; опционально Muse Image: 1 ключевой кадр → постер; files.modern_mp4, UI, ZIP, тесты, CI (ffprobe)
-- [~] T11 Деплой Mac + туннель: `recover.sh --build`, MAC.md чек-лист готовы; **на Mac не гонялось**; публичный URL не задан (`public-url.txt` пуст); `image.lock` → v0.5.0 (publish-image run 47039315218); на учебной сети только pull, `--build` падает (apt Hash Sum mismatch)
+- [~] T11 Деплой Mac + туннель: `recover.sh --build`, MAC.md чек-лист готовы; **на Mac не гонялось**; публичный URL не задан (`public-url.txt` пуст); `image.lock` → v0.6.0 (publish-image run 47049123042); на учебной сети только pull, `--build` падает (apt Hash Sum mismatch)
 ## Вне объёма
 - T27 из `specs/second-take` (палитра) не трогаем.

@@ -62,7 +62,7 @@ the take; `skipped` = none. On any error the flat procedural wall is used. This 
 At most 3 Image requests per take (2 concept + 1 poster, about $0.03).
 
 ## Public demo through a tunnel (Mac)
-See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.5.0`;
+See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.6.0`;
 **do not use `--build` on the campus network: apt fails with Hash Sum mismatch**; it asks once for the GHCR token, the Meta key and the Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.
 No domain: `bash secondtake/deploy/recover.sh --quick-tunnel` starts a cloudflared Quick Tunnel and prints a temporary `https://….trycloudflare.com` address (no token needed).
 One render at a time (a second visitor sees «движок занят»). Not run on a Mac yet; CI covers the image and the engine.

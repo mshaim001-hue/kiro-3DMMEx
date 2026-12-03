@@ -48,6 +48,63 @@ def ffmpeg_modern(src: Path, dst: Path, run=subprocess.run, timeout: float = 180
     tmp.replace(dst)
 
 
+def write_fg_mask(frames_dir: Path, wall_bmp: Path, dst_raw: Path) -> int:
+    """One gray byte per pixel, frame after frame: 255 where the engine frame differs from the wall picture (column, actor,
+    caption = foreground), 0 where it is exactly the wall (background). Returns the number of frames."""
+    from secondtake import art
+    wall = art.read_bmp(wall_bmp)
+    n = 0
+    with open(dst_raw, "wb") as out:
+        for f in sorted(Path(frames_dir).glob("cel*.dib")):
+            fr = art.read_bmp(f)
+            if (fr.w, fr.h) != (wall.w, wall.h):
+                raise RuntimeError("размер кадра не совпал с фоном")
+            for ra, rb in zip(fr.px, wall.px):
+                out.write(bytes(0 if x == y else 255 for x, y in zip(ra, rb)))
+            n += 1
+    if not n:
+        raise RuntimeError("нет кадров движка")
+    return n
+
+
+def composite_modern(frames_dir: Path, wall_bmp: Path, clean_bg: Path, dst: Path, fps: int = 6, run=subprocess.run,
+                     timeout: float = 240, size: tuple[int, int] = (2176, 1224)) -> None:
+    """Modern view without the 256-colour wall: the clean picture the wall was made from is the backdrop, and what the engine
+    drew in front of the wall (the column and the actor, 4x smooth upscale) is put over it. Motion is the engine's. Raises
+    RuntimeError; the caller falls back to ffmpeg_modern()."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise RuntimeError("ffmpeg не найден")
+    from secondtake import assets as assets_mod   # local import: assets imports this module
+    wall_crop = assets_mod.WALL_CROP
+    w, h = size
+    mask = dst.with_suffix(".mask.raw")
+    try:
+        n = write_fg_mask(frames_dir, wall_bmp, mask)
+        from secondtake import art
+        fw = art.read_bmp(wall_bmp)
+        graph = (f"[0:v]format=rgb24,scale={w}:{h}:flags=lanczos,format=gbrp[fg];"
+                 f"[1:v]scale={w}:{h}:flags=bicubic,gblur=sigma=1.4,format=gbrp[m];"
+                 f"[2:v]{wall_crop},scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},format=gbrp[bg];"
+                 f"[bg][fg][m]maskedmerge,unsharp=5:5:0.5:5:5:0.0,eq=contrast=1.04:saturation=1.08,fps=30,format=yuv420p")
+        tmp = dst.with_suffix(".part.mp4")
+        cmd = [exe, "-loglevel", "error", "-y",
+               "-framerate", str(fps), "-i", str(Path(frames_dir) / "cel%04d.dib"),
+               "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{fw.w}x{fw.h}", "-framerate", str(fps), "-i", str(mask),
+               "-loop", "1", "-framerate", str(fps), "-i", str(clean_bg),
+               "-filter_complex", graph, "-frames:v", str(n * 30 // fps), "-an", "-c:v", "libx264", "-crf", "17",
+               "-preset", "fast", "-movflags", "+faststart", str(tmp)]
+        r = run(cmd, capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+            tmp.unlink(missing_ok=True)
+            raise RuntimeError("ffmpeg composite: " + (r.stderr or "")[-200:].strip())
+        tmp.replace(dst)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("composite не уложился во время")
+    finally:
+        mask.unlink(missing_ok=True)
+
+
 def duration_s(src: Path, run=subprocess.run) -> float:
     exe = shutil.which("ffprobe")
     try:
@@ -125,18 +182,26 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
     "stills": [names], "notes": [...]}. Never raises. The raw retro take is never modified.
     Modern = post-processing only: ffmpeg grade of the whole take, plus up to 3 key frames restyled by Muse Image (edits),
     each anchored on the concept art of the job (setting and character) when it exists."""
-    res = {"status": "unavailable", "modern_mp4": None, "poster": None, "stills": [], "notes": []}
+    res = {"status": "unavailable", "modern_mp4": None, "poster": None, "stills": [], "notes": [], "how": None}
+    paths = (assets or {}).get("paths", {})
+    how = "ffmpeg"
     try:
-        ffmpeg_modern(raw, outdir / OUT_MP4, run=runner)
+        if paths.get("frames") and paths.get("wall_bmp") and paths.get("concept_bg") and os.environ.get("SECONDTAKE_COMPOSITE", "1") != "0":
+            try:
+                composite_modern(Path(paths["frames"]), Path(paths["wall_bmp"]), Path(paths["concept_bg"]), outdir / OUT_MP4, run=runner)
+                how = "composite"
+            except Exception as e:
+                res["notes"].append(f"чистый фон не получился, обычный апскейл: {e}")
+        if how != "composite":
+            ffmpeg_modern(raw, outdir / OUT_MP4, run=runner)
     except Exception as e:  # post is optional: the raw take stays the result
         res["notes"].append(f"modern: {e}")
         return res
-    res.update(status="ffmpeg only", modern_mp4=OUT_MP4)
+    res.update(status="ffmpeg only", modern_mp4=OUT_MP4, how=how)
     if not image_enabled():
         res["notes"].append("Muse Image пропущен: нет ключа или отключён (SECONDTAKE_MODERN_IMAGE=0)")
         return res
     refs, prompt = [], STYLE_PROMPT
-    paths = (assets or {}).get("paths", {})
     names = []
     for key, what in (("concept_bg", "the setting"), ("concept_actor", "the character")):
         pth = paths.get(key)
@@ -153,12 +218,13 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
         if lab.get("actor") or lab.get("object"):
             prompt += f" The cube/sprite stands for: {lab.get('actor') or 'the actor'}; the column stands for: {lab.get('object') or 'the column'}."
     try:
-        total = duration_s(raw, run=runner)
+        src_for_stills = outdir / OUT_MP4 if how == "composite" else raw   # the clean composite gives cleaner stills
+        total = duration_s(src_for_stills, run=runner)
         frames = []
         for i, f in enumerate(STILL_AT, 1):
             png = outdir / f"keyframe-{i}.png"
             try:
-                key_frame(raw, png, run=runner, at_s=max(0.0, min(total - 0.2, total * f)))
+                key_frame(src_for_stills, png, run=runner, at_s=max(0.0, min(total - 0.2, total * f)))
                 frames.append((i, png))
             except Exception as e:
                 res["notes"].append(f"кадр {i}: {e}")

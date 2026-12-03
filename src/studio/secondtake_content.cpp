@@ -380,8 +380,9 @@ static PMODL _PmodlCubeTex(double r)
     return MODL::PmodlNew(24, rgbrv, 12, rgbrf);
 }
 // Sprite facing the camera (+z), w x h world units, bottom centre at the origin, both sides, UV 0..0.999 (image row 0 on top).
-// Same construction as the cut-outs of secondtake_assemble.cpp.
-static PMODL _PmodlSprite(double w, double h)
+// Same construction as the cut-outs of secondtake_assemble.cpp. dyDrop lowers the sprite: the engine's perspective put the feet
+// of a 4-unit sprite about 0.5 unit above the floor line where the cube stood (CI run 47099282540), so the feet are put back on it.
+static PMODL _PmodlSprite(double w, double h, double dyDrop)
 {
     BRV rgbrv[4];
     BRF rgbrf[4];
@@ -390,7 +391,7 @@ static PMODL _PmodlSprite(double w, double h)
     for (int i = 0; i < 4; i++)
     {
         rgbrv[i].p.v[0] = BrFloatToScalar((i & 1) ? w / 2 : -w / 2);
-        rgbrv[i].p.v[1] = BrFloatToScalar((i & 2) ? h : 0);
+        rgbrv[i].p.v[1] = BrFloatToScalar(((i & 2) ? h : 0) - dyDrop);
         rgbrv[i].map.v[0] = BrFloatToScalar((i & 1) ? 0.999 : 0.0);
         rgbrv[i].map.v[1] = BrFloatToScalar((i & 2) ? 0.0 : 0.999);
     }
@@ -503,7 +504,7 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     ReleasePpo(&pmtrl);
     // BMDL chid 0
-    PMODL pmodl = fBillboard ? _PmodlSprite(4.0, 4.0) : pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
+    PMODL pmodl = fBillboard ? _PmodlSprite(4.0, 4.0, 0.45) : pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
     if (pmodl == pvNil)
         return false;
     // MODL::FWrite copies in-memory br_face (pointer-sized material field) while MODL::_FInit reads

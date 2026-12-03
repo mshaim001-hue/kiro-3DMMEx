@@ -18,6 +18,11 @@ from secondtake import nlu, post
 
 WALL_DITHER = 14.0  # Bayer amplitude (levels per channel); 8 bands, 20+ is noisy (previews of iteration 1)
 WALL_BITS = 6       # colour buckets before the palette search
+# Framing of the wall picture: the engine's column stands on the floor line at 64% of the frame height, but generated pictures put
+# their ground edge at 65-72% (it does not obey "horizon in the middle"), so the posts hover above the meadow. Cropping the bottom
+# 70% of the picture, centred, brings that edge to 50-60%. The clean backdrop of the modern composite uses the same crop.
+WALL_CROP_H, WALL_CROP_TOP = 0.7, 0.3
+WALL_CROP = f"crop=iw*{WALL_CROP_H}:ih*{WALL_CROP_H}:iw*{round((1 - WALL_CROP_H) / 2, 4)}:ih*{WALL_CROP_TOP}"
 BG_SIZE = (544, 306)  # engine background size (art.BKGD_SIZE); a ready-made crop for a future C++ import path
 
 
@@ -46,7 +51,8 @@ def prompts(labels: dict, script: str) -> tuple[str, str]:
               "and sky there, no pole, no tree, no building, no object, no shadow. ")
     ctx = _clean(script)[:200] if script else ""
     bg = (f"Stage backdrop for a short low-poly 3D animation, wide 16:9, soft golden-hour light. Story: {ctx}. {centre}"
-          f"The horizon is at half of the picture height. Warm peach and golden sky (no blue, no grey), open meadow, a few big "
+          f"Camera at ground level looking straight ahead: the horizon line runs exactly through the middle of the picture, and the whole "
+          f"lower half of the picture is smooth open meadow. Warm peach and golden sky (no blue, no grey), a few big "
           f"smooth low-poly hills and soft clouds far away at the sides. Large simple shapes, soft flat colours, smooth gradients, no small noise or fine detail, "
           f"no text, no characters, no animals.")
     ac = (f"One single character, large and centered, full body: {actor}. Plain solid white background, no ground, no shadow, "
@@ -104,13 +110,13 @@ def palette_path() -> Path:
     return Path(os.environ.get("SECONDTAKE_PALETTE") or Path(__file__).parent / "data" / "engine.palette")
 
 
-def decode_rgb(src: Path, w: int = BG_SIZE[0], h: int = BG_SIZE[1], runner=subprocess.run) -> bytes:
-    """Decode any image to w*h RGB24 with ffmpeg: scale to cover, centre-crop (16:9 art -> 544x306)."""
+def decode_rgb(src: Path, w: int = BG_SIZE[0], h: int = BG_SIZE[1], runner=subprocess.run, crop: str | None = None) -> bytes:
+    """Decode any image to w*h RGB24 with ffmpeg: optional framing crop, then scale to cover and centre-crop (16:9 art -> 544x306)."""
     exe = shutil.which("ffmpeg")
     if not exe:
         raise RuntimeError("ffmpeg не найден")
     r = runner([exe, "-loglevel", "error", "-i", str(src), "-vf",
-                f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}",
+                (crop + "," if crop else "") + f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}",
                 "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60)
     if r.returncode != 0 or len(r.stdout) != w * h * 3:
         raise RuntimeError("не удалось подготовить картинку фона 544x306")
@@ -120,7 +126,7 @@ def decode_rgb(src: Path, w: int = BG_SIZE[0], h: int = BG_SIZE[1], runner=subpr
 def make_bkgd_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
     from secondtake import art
     pal = pal or art.Palette.load(palette_path())
-    img = art.quantize_rgb(decode_rgb(src, runner=runner), *BG_SIZE, pal, bits=WALL_BITS, dither=WALL_DITHER)
+    img = art.quantize_rgb(decode_rgb(src, runner=runner, crop=WALL_CROP), *BG_SIZE, pal, bits=WALL_BITS, dither=WALL_DITHER)
     img.save_bmp(dst, pal)
     return dst
 

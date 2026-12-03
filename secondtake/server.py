@@ -203,6 +203,8 @@ def _job(jid: str):
             job["assets"]["notes"].append("в движке: " + ", ".join(
                 x for x, f in (("фон из Muse Image", wall_in), (("актёр из Muse Image (вырезанный спрайт)" if ov and ov.get("actor_shape") == "billboard" else "актёр из Muse Image (текстура куба)"), actor_in)) if f)
                 + ("; актёр остаётся концептом" if not actor_in else ""))
+        if ov is not None and ov.get("wall"):  # the clean backdrop + engine foreground composite needs these
+            job["assets"].setdefault("paths", {}).update(wall_bmp=str(outdir / "bkgd.bmp"), frames=str(outdir / "frames"))
         job["modern"] = post.run(outdir / "take.mp4", outdir, assets=job["assets"])  # never raises; raw take stays primary
         _zip(outdir, job)
         job["files"] = {"mp4": f"/files/jobs/{jid}/take.mp4", "zip": f"/files/jobs/{jid}/second-take.zip"}

@@ -136,3 +136,56 @@ def test_image_can_be_switched_off(tmp_path, monkeypatch):
         raise AssertionError("no network")
     res = post.run(tmp_path / "take.mp4", tmp_path, runner=fake_ffmpeg(), urlopen=urlopen)
     assert res["status"] == "ffmpeg only"
+
+
+def make_frames(tmp_path, n=3, w=8, h=4):
+    from secondtake import art
+    pal = art.Palette([(i, i, i) for i in range(256)])
+    wall = art.Image8(w, h, 7)
+    wall.save_bmp(tmp_path / "bkgd.bmp", pal)
+    (tmp_path / "frames").mkdir()
+    for k in range(n):
+        fr = art.Image8(w, h, 7)
+        fr.px[1][k + 1] = 50          # a "sprite" pixel that moves one column per frame
+        fr.save_bmp(tmp_path / "frames" / f"cel{k:04d}.dib", pal)
+    return tmp_path / "frames", tmp_path / "bkgd.bmp"
+
+
+def test_foreground_mask_marks_only_what_differs_from_the_wall(tmp_path):
+    frames, wall = make_frames(tmp_path)
+    n = post.write_fg_mask(frames, wall, tmp_path / "m.raw")
+    raw = (tmp_path / "m.raw").read_bytes()
+    assert n == 3 and len(raw) == 3 * 8 * 4
+    for k in range(3):
+        frame = raw[k * 32:(k + 1) * 32]
+        assert [i for i, v in enumerate(frame) if v] == [1 * 8 + k + 1]   # exactly the moving pixel
+
+
+def test_composite_command_and_fallback_to_plain_modern(tmp_path, monkeypatch):
+    frames, wall = make_frames(tmp_path)
+    bg = tmp_path / "concept-bg.webp"; bg.write_bytes(b"RIFFxxxxWEBP")
+    raw = tmp_path / "take.mp4"; raw.write_bytes(b"R")
+    seen = []
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        if "-filter_complex" in cmd:
+            Path(cmd[-1]).write_bytes(b"COMPOSITE")
+        else:
+            Path(cmd[-1]).write_bytes(b"PLAIN")
+        return Done()
+    assets = {"paths": {"frames": str(frames), "wall_bmp": str(wall), "concept_bg": str(bg)}, "labels": {}}
+    monkeypatch.delenv("MODEL_API_KEY", raising=False)
+    res = post.run(raw, tmp_path, runner=run, assets=assets)
+    assert res["how"] == "composite" and (tmp_path / "take-modern.mp4").read_bytes() == b"COMPOSITE"
+    graph = seen[0][seen[0].index("-filter_complex") + 1]
+    assert "maskedmerge" in graph and "gblur" in graph and "format=gbrp" in graph and "2176" in graph
+    assert not (tmp_path / "take-modern.mask.raw").exists()   # the mask file is removed
+    # a failing composite falls back to the plain upscale and says so
+    def run_bad(cmd, **kw):
+        if "-filter_complex" in cmd:
+            return Done(1, "no maskedmerge")
+        Path(cmd[-1]).write_bytes(b"PLAIN"); return Done()
+    res = post.run(raw, tmp_path, runner=run_bad, assets=assets)
+    assert res["how"] == "ffmpeg" and (tmp_path / "take-modern.mp4").read_bytes() == b"PLAIN"
+    assert any("чистый фон не получился" in n for n in res["notes"])

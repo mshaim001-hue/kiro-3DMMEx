@@ -58,7 +58,7 @@ def test_decode_rgb_command_scales_to_cover_and_crops(tmp_path, monkeypatch):
 
 
 def test_make_bkgd_bmp_end_to_end_with_stub_decoder(tmp_path, monkeypatch):
-    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=544, h=306, runner=None: rgb_gradient(544, 306))
+    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=544, h=306, runner=None, **kw: rgb_gradient(544, 306))
     dst = assets.make_bkgd_bmp(tmp_path / "bg.webp", tmp_path / "bkgd.bmp", pal=PAL)
     img = art.read_bmp(dst)
     assert (img.w, img.h) == (544, 306) and all(0 not in r for r in img.px)
@@ -125,7 +125,7 @@ def test_committed_engine_palette_is_usable():
 
 def test_actor_texture_is_128_square_power_of_two_with_engine_indices(tmp_path, monkeypatch):
     seen = {}
-    def dec(src, w=544, h=306, runner=None):
+    def dec(src, w=544, h=306, runner=None, **kw):
         seen["size"] = (w, h)
         return rgb_gradient(w, h)
     monkeypatch.setattr(assets, "decode_rgb", dec)
@@ -216,10 +216,10 @@ def test_cutout_removes_the_outer_background_but_keeps_enclosed_same_colour_part
 
 
 def test_cutout_bmp_rejects_an_implausible_cutout(tmp_path, monkeypatch):
-    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=256, h=256, runner=None: bytes((255, 255, 255)) * (w * h))
+    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=256, h=256, runner=None, **kw: bytes((255, 255, 255)) * (w * h))
     with pytest.raises(RuntimeError, match="вырез"):
         assets.make_actor_cutout_bmp(tmp_path / "a.png", tmp_path / "o.bmp", pal=PAL)   # nothing but background
-    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=256, h=256, runner=None: character_on_white(w, h))
+    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=256, h=256, runner=None, **kw: character_on_white(w, h))
     dst = assets.make_actor_cutout_bmp(tmp_path / "a.png", tmp_path / "o.bmp", pal=PAL)
     img = art.read_bmp(dst)
     assert (img.w, img.h) == (256, 256) and img.px[0][0] == 0
@@ -248,3 +248,19 @@ def test_cutout_stands_on_the_floor():
 
 def test_wall_defaults_are_the_chosen_ones():
     assert assets.WALL_DITHER == 14.0 and assets.WALL_BITS == 6
+
+
+def test_wall_is_framed_so_the_ground_edge_moves_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(assets.shutil, "which", lambda n: "/usr/bin/ffmpeg")
+    seen = {}
+    class R:
+        returncode = 0
+        stdout = b"\x10" * (544 * 306 * 3)
+    def run(cmd, **kw):
+        seen["vf"] = cmd[cmd.index("-vf") + 1]
+        return R()
+    monkeypatch.setattr(assets, "decode_rgb", assets.decode_rgb)
+    from secondtake import art
+    assets.make_bkgd_bmp(tmp_path / "bg.webp", tmp_path / "bkgd.bmp", pal=PAL, runner=run)
+    assert seen["vf"].startswith("crop=iw*0.7:ih*0.7:iw*0.15:ih*0.3,scale=544:306")      # bottom 70%, centred
+    assets.make_actor_bmp(tmp_path / "a.webp", tmp_path / "a.bmp", pal=PAL, runner=run) if False else None

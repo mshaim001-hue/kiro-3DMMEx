@@ -25,12 +25,13 @@ PY
     python3 - "$OUT/job$i.json" > "$OUT/.m$i" <<'PY'
 import json, sys
 f = json.load(open(sys.argv[1])).get("files", {})
-print(f.get("modern_mp4", ""), f.get("poster", ""))
+print(f.get("modern_mp4", "-"), f.get("poster", "-"), ",".join(f.get("modern_stills", [])) or "-")
 PY
-    read -r m p < "$OUT/.m$i" || true; rm -f "$OUT/.m$i"
+    read -r m p stills < "$OUT/.m$i" || true; rm -f "$OUT/.m$i"
     if command -v ffmpeg >/dev/null; then   # stills for a visual check: retro (engine) and modern (post) at the same moment
       for t in 1.0 3.5; do ffmpeg -loglevel error -y -ss $t -i "$OUT/job$i.mp4" -frames:v 1 "$OUT/job$i-retro-$t.png" || true; done
     fi
-    [ -n "${m:-}" ] && curl -sf "$BASE$m" -o "$OUT/job$i-modern.mp4" && command -v ffmpeg >/dev/null && for t in 1.0 3.5; do ffmpeg -loglevel error -y -ss $t -i "$OUT/job$i-modern.mp4" -frames:v 1 "$OUT/job$i-modern-$t.png" || true; done; [ -n "${p:-}" ] && curl -sf "$BASE$p" -o "$OUT/job$i-poster.${p##*.}"; fi
+    [ "${m:--}" != "-" ] && curl -sf "$BASE$m" -o "$OUT/job$i-modern.mp4" && command -v ffmpeg >/dev/null && for t in 1.0 3.5; do ffmpeg -loglevel error -y -ss $t -i "$OUT/job$i-modern.mp4" -frames:v 1 "$OUT/job$i-modern-$t.png" || true; done; [ "${p:--}" != "-" ] && curl -sf "$BASE$p" -o "$OUT/job$i-poster.${p##*.}"
+    if [ "${stills:--}" != "-" ]; then n=1; for u in ${stills//,/ }; do n=$((n+1)); curl -sf "$BASE$u" -o "$OUT/job$i-still$n.${u##*.}" || true; done; fi; fi
 done
 curl -sf "$BASE/files/orig/take.mp4" -o "$OUT/orig.mp4"; curl -sf "$BASE/" -o "$OUT/index.html"; ls -l "$OUT"

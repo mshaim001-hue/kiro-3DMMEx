@@ -15,8 +15,11 @@ from pathlib import Path
 from secondtake import nlu
 
 IMAGE_MODEL = "muse-image-1.0"
-STYLE_PROMPT = ("Restyle this low-resolution retro 3D render as a clean, modern, high-quality 3D animation still. "
-                "Keep the exact composition, camera, object positions, shapes and colours; do not add or remove objects.")
+STYLE_PROMPT = ("Restyle this simple 3D animation frame as a clean, modern, high-quality 3D render with soft cinematic light. "
+                "Keep the exact composition, camera, positions and sizes of everything; do not add or remove objects. "
+                "The tall brown rectangle is a wooden post: give it wood grain, volume and a soft shadow on the ground. "
+                "Give the character soft fur or material detail and a soft contact shadow on the ground. "
+                "No text, no frame, no border.")
 VF = "scale=iw*2:ih*2:flags=lanczos,unsharp=5:5:0.8:5:5:0.0,eq=contrast=1.06:saturation=1.12,fps=30,format=yuv420p"
 OUT_MP4, OUT_POSTER = "take-modern.mp4", "take-modern-poster"
 

@@ -14,7 +14,7 @@
   button { font-size: 16px; padding: 8px 16px; }
   .takes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
   video { width: 100%; background: #000; image-rendering: pixelated; }
-  #v2 { image-rendering: auto; }
+  #v2 { image-rendering: auto; max-width: 960px; }
   pre { background: #f4f4f6; padding: 8px; overflow: auto; font-size: 12px; }
   .err { background: #fff2f0; border: 1px solid #f2b8b5; padding: 8px 12px; }
   .warn { background: #fff8e1; border: 1px solid #f0d58c; padding: 8px 12px; }
@@ -31,15 +31,16 @@
 <ul id="multi"><li class="ex">Куб идёт как обычно. Через 1 секунду он замирает на 1 секунду. Потом на 4 секунде пусть уйдёт за колонну.</li><li class="ex">Заяц идёт как обычно. Через 1 секунду он замирает на 1 секунду. Потом на 4 секунде пусть уйдёт за столб.</li><li class="ex">На 1 секунде куб замирает на 1 секунду, а на 4 секунде ещё на 2 секунды.</li></ul>
 <div id="status" class="muted" role="status" aria-live="polite"></div>
 <div id="result"></div>
-<div class="takes">
-  <div><b>Исходный дубль</b><video id="v0" controls loop muted></video></div>
-  <div><b>Дубль</b> (ретро, движок) <span id="dl"></span><video id="v1" controls loop muted></video></div>
-</div>
 <div id="modernbox" hidden>
-  <p><b>Современный</b> <span class="muted">(пост-обработка: ffmpeg + Muse Image; это не движок. Ретро-дубль слева и выше нарисован самим 3D Movie Maker.)</span> <span id="mstatus" class="muted"></span> <span id="mdl"></span></p>
+  <h2 style="margin:16px 0 4px">Современный результат</h2><p><b>Современный дубль</b> <span class="muted">(пост-обработка: ffmpeg + Muse Image; это не движок. Ретро-дубль слева и выше нарисован самим 3D Movie Maker.)</span> <span id="mstatus" class="muted"></span> <span id="mdl"></span></p>
   <video id="v2" controls loop muted></video>
   <div id="poster"></div>
   <div id="concept"></div>
+</div>
+<h3 style="margin:24px 0 0">Ретро: то, что нарисовал движок 3D Movie Maker</h3>
+<div class="takes">
+  <div><b>Исходный дубль</b><video id="v0" controls loop muted></video></div>
+  <div><b>Дубль</b> (ретро, движок) <span id="dl"></span><video id="v1" controls loop muted></video></div>
 </div>
 <p class="muted">Допустимые команды:</p><ul id="ex"></ul>
 <p class="muted" id="prov"></p>

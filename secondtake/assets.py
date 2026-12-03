@@ -56,7 +56,9 @@ def prompts(labels: dict, script: str) -> tuple[str, str]:
           f"smooth low-poly hills and soft clouds far away at the sides. Large simple shapes, soft flat colours, smooth gradients, no small noise or fine detail, "
           f"no text, no characters, no animals.")
     ac = (f"One single character, large and centered, full body: {actor}. Plain solid white background, no ground, no shadow, "
-          f"no text, no other objects. Simple bold shapes, flat colours, clear silhouette.")
+          f"no text, no other objects. Simple bold shapes, soft flat shading, thin dark outline, clear silhouette. "
+          f"Colour scheme that stands out against a warm golden-orange meadow: white or light cool grey with small soft accents, "
+          f"not brown, not orange, not saturated pink.")
     return bg, ac
 
 

@@ -68,6 +68,9 @@ def test_final_status_values():
     assert assets.final_status({"files": {}}, False) == "skipped"
     assert assets.final_status({"files": {"concept_bg": "x"}}, False) == "degraded"
     assert assets.final_status({"files": {"concept_bg": "x"}}, True) == "partial"
+    assert assets.final_status({"files": {"concept_bg": "x"}}, False, True) == "partial"
+    assert assets.final_status({"files": {"concept_bg": "x"}}, True, True) == "in_engine"
+    assert assets.final_status({"files": {}}, True, True) == "skipped"
 
 
 def make_install(root: Path):
@@ -118,3 +121,40 @@ def test_committed_engine_palette_is_usable():
     assert len(pal.rgb) == 256 and pal.rgb[0] == (0, 0, 0)
     img = art.quantize_rgb(rgb_gradient(32, 16), 32, 16, pal)
     assert all(0 not in r for r in img.px)
+
+
+def test_actor_texture_is_128_square_power_of_two_with_engine_indices(tmp_path, monkeypatch):
+    seen = {}
+    def dec(src, w=544, h=306, runner=None):
+        seen["size"] = (w, h)
+        return rgb_gradient(w, h)
+    monkeypatch.setattr(assets, "decode_rgb", dec)
+    dst = assets.make_actor_bmp(tmp_path / "a.webp", tmp_path / "actor.bmp", pal=PAL)
+    img = art.read_bmp(dst)
+    w, h = seen["size"]
+    assert (img.w, img.h) == (w, h) == (128, 128) and (w & (w - 1)) == 0
+    assert all(0 not in r for r in img.px)  # index 0 would punch holes (transparent texel)
+
+
+def test_overlay_passes_actor_and_wall_envs_and_requires_both_markers(tmp_path):
+    exe = make_install(tmp_path / "dist")
+    seen = {}
+    def run(cmd, env, **kw):
+        seen["env"] = env
+        Path(env["SECONDTAKE_BUILD"]).write_bytes(b"CUSTOM")
+        class R:
+            returncode = 0; stdout = ""; stderr = "secondtake: wall picture applied from x\nsecondtake: actor texture applied from y"
+        return R()
+    info = overlay.build(exe, tmp_path / "job", tmp_path / "w.bmp", run=run, actor_bmp=tmp_path / "a.bmp")
+    assert info["wall"] and info["actor"]
+    assert seen["env"]["SECONDTAKE_BKGD_BMP"].endswith("w.bmp") and seen["env"]["SECONDTAKE_ACTOR_BMP"].endswith("a.bmp")
+    overlay.cleanup(info)
+    def run_no_actor(cmd, env, **kw):
+        Path(env["SECONDTAKE_BUILD"]).write_bytes(b"CUSTOM")
+        class R:
+            returncode = 0; stdout = ""; stderr = "secondtake: wall picture applied from x"
+        return R()
+    with pytest.raises(RuntimeError):  # actor requested but the engine never said it applied the texture
+        overlay.build(exe, tmp_path / "job2", None, run=run_no_actor, actor_bmp=tmp_path / "a.bmp")
+    with pytest.raises(RuntimeError):
+        overlay.build(exe, tmp_path / "job3", None, run=run)

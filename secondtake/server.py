@@ -153,17 +153,32 @@ def _job(jid: str):
         # engine overlay whose secondtake.3cn has that wall (column, z-buffer and camera unchanged). Any failure: flat wall.
         ov = None
         if assets.wanted(labels):
-            job["stage"] = "фон из Muse Image"
+            job["stage"] = "картинки Muse Image: фон и актёр"
             athread.join(ASSET_WAIT)
             res = box.get("r")
-            if res and res["paths"].get("concept_bg") and assets.palette_path().exists():
-                try:
-                    bmp = assets.make_bkgd_bmp(Path(res["paths"]["concept_bg"]), outdir / "bkgd.bmp")
-                    ov = overlay.build(Path(EXE), outdir, bmp)
-                    shutil.copy2(ov["content"], outdir / "secondtake.3cn")  # the ZIP gets the same content
-                except Exception as e:
-                    ov = None
-                    res["notes"].append(f"фон в движке не получился, остался процедурный: {e}")
+            if res and assets.palette_path().exists():
+                bg = ac = None
+                for key, make, name in (("concept_bg", assets.make_bkgd_bmp, "bkgd.bmp"),
+                                        ("concept_actor", assets.make_actor_bmp, "actor.bmp")):
+                    if res["paths"].get(key):
+                        try:
+                            p = make(Path(res["paths"][key]), outdir / name)
+                            bg, ac = (p, ac) if key == "concept_bg" else (bg, p)
+                        except Exception as e:
+                            res["notes"].append(f"{key}: не подготовлена для движка: {e}")
+                # most to least: wall + actor, wall only, actor only; every failure falls back to the next, then to flat content
+                tries = []
+                for pair in ((bg, ac), (bg, None), (None, ac)):
+                    if pair != (None, None) and pair not in tries:
+                        tries.append(pair)
+                for w, a in tries:
+                    try:
+                        ov = overlay.build(Path(EXE), outdir, w, actor_bmp=a)
+                        shutil.copy2(ov["content"], outdir / "secondtake.3cn")  # the ZIP gets the same content
+                        break
+                    except Exception as e:
+                        ov = None
+                        res["notes"].append(f"в движок не вошло ({'фон' if w else ''}{' + ' if w and a else ''}{'актёр' if a else ''}): {e}")
         job["stage"] = "движок: правка маршрута"
         try:
             job["render"] = _render(rep.ops, outdir, job, exe=ov["exe"] if ov else None)
@@ -175,10 +190,13 @@ def _job(jid: str):
         athread.join(ASSET_WAIT)
         job["assets"] = box.get("r") or {"status": "skipped", "files": {}, "paths": {}, "labels": labels,
                                            "notes": ["картинки не успели"]}
-        job["assets"]["status"] = assets.final_status(job["assets"], ov is not None)
-        job["assets"]["wall_in_engine"] = ov is not None
-        if ov is not None:
-            job["assets"]["notes"].append("фон из Muse Image в движке (палитра движка); актёр остаётся концептом")
+        wall_in, actor_in = bool(ov and ov["wall"]), bool(ov and ov["actor"])
+        job["assets"]["status"] = assets.final_status(job["assets"], wall_in, actor_in)
+        job["assets"]["wall_in_engine"], job["assets"]["actor_in_engine"] = wall_in, actor_in
+        if wall_in or actor_in:
+            job["assets"]["notes"].append("в движке: " + ", ".join(
+                x for x, f in (("фон из Muse Image", wall_in), ("актёр из Muse Image (текстура куба)", actor_in)) if f)
+                + ("; актёр остаётся концептом" if not actor_in else ""))
         job["modern"] = post.run(outdir / "take.mp4", outdir, assets=job["assets"])  # never raises; raw take stays primary
         _zip(outdir, job)
         job["files"] = {"mp4": f"/files/jobs/{jid}/take.mp4", "zip": f"/files/jobs/{jid}/second-take.zip"}

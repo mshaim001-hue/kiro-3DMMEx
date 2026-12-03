@@ -1,12 +1,12 @@
 name: bkgd-e2e
-# Muse wall picture in the engine (no Meta API, no secrets): engine palette dump -> synthetic 16:9 picture -> quantize ->
+# Muse wall picture and textured actor cube in the engine (no Meta API, no secrets): engine palette dump -> synthetic 16:9 picture -> quantize ->
 # job-private engine overlay with a rebuilt secondtake.3cn -> same take with flat and picture wall.
 # Checks: foreground (column, cube) pixels identical, wall pixels changed, motion matches predict(), reference content untouched.
 on:
   workflow_dispatch:
   push:
     branches: [feat/script-muse-pipeline]
-    paths: ['.github/workflows/bkgd-e2e.yml', 'scripts/wall-check.py', 'src/studio/secondtake_content.cpp', 'secondtake/overlay.py',
+    paths: ['.github/workflows/bkgd-e2e.yml', 'scripts/wall-check.py', 'scripts/actor-check.py', 'src/studio/secondtake_content.cpp', 'secondtake/server.py', 'secondtake/overlay.py',
             'secondtake/art.py', 'secondtake/assets.py', 'secondtake/data/engine.palette']
 jobs:
   wall:
@@ -61,6 +61,15 @@ jobs:
           info = overlay.build(Path("dist/sdl-debug/3dmovie").resolve(), Path("out/job").resolve(), bmp.resolve())
           print(f"overlay build: {time.time() - t:.1f}s", info["content"].stat().st_size, "bytes content")
           Path("out/overlay.txt").write_text(f"{info['exe']}\n")
+          # actor skin: a different colourful picture, 128x128 texture, wall + actor in one overlay
+          import subprocess
+          subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "mandelbrot=size=512x512", "-frames:v", "1",
+                          "out/concept-actor.png"], check=True)
+          t = time.time()
+          abmp = assets.make_actor_bmp(Path("out/concept-actor.png"), Path("out/actor.bmp"), pal=pal)
+          info2 = overlay.build(Path("dist/sdl-debug/3dmovie").resolve(), Path("out/job2").resolve(), bmp.resolve(), actor_bmp=abmp.resolve())
+          print(f"actor texture + overlay build: {time.time() - t:.1f}s", info2["content"].stat().st_size, "bytes content")
+          Path("out/overlay2.txt").write_text(f"{info2['exe']}\n")
           PY
       - name: Same take, flat wall vs picture wall
         run: |
@@ -71,6 +80,12 @@ jobs:
           scripts/secondtake-take.sh "$OVEXE" out/front.3mm "$OPS" out/t-wall | tail -3
           echo "--- foreground identical, wall changed (frames: start, paused, behind the column)"
           python3 scripts/wall-check.py out/t-flat/frames out/t-wall/frames 1 10 30 40
+          echo "--- wall + textured actor"
+          scripts/secondtake-take.sh "$(cat out/overlay2.txt)" out/front.3mm "$OPS" out/t-actor | tail -3
+          python3 scripts/actor-check.py out/t-flat/frames out/t-wall/frames out/t-actor/frames 1 10 20 30 40
+          python3 scripts/wall-check.py out/t-flat/frames out/t-wall/frames 1 40 >/dev/null
+          echo "--- motion/occlusion events of the textured take vs predict()"
+          python3 scripts/chain-check.py out/t-orig/events.txt out/t-actor/events.txt "$OPS"
           echo "--- motion/occlusion events of the picture-wall take vs predict()"
           python3 scripts/chain-check.py out/t-orig/events.txt out/t-wall/events.txt "$OPS"
           echo "--- reference content and source untouched"
@@ -80,7 +95,7 @@ jobs:
           env -u MODEL_API_KEY python3 -c "
           from pathlib import Path; from secondtake import post
           r = post.run(Path('out/t-wall/take.mp4'), Path('out/t-wall')); print(r); assert r['status']=='ffmpeg only'"
-          for t in flat wall; do ffmpeg -loglevel error -y -i out/t-$t/frames/cel0000.dib out/frame1-$t.png; done
+          for t in flat wall actor; do ffmpeg -loglevel error -y -i out/t-$t/frames/cel0000.dib out/frame1-$t.png; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -92,5 +107,8 @@ jobs:
             out/concept-bg.png
             out/frame1-*.png
             out/t-wall/take.mp4
+            out/t-actor/take.mp4
+            out/frame1-actor.png
+            out/actor.bmp
             out/t-wall/take-modern.mp4
             out/t-flat/take.mp4

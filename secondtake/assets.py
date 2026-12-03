@@ -113,9 +113,23 @@ def make_bkgd_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path
     return dst
 
 
-def final_status(res: dict, bg_in_engine: bool) -> str:
-    """in_engine: all pictures are in the engine (not reachable yet: the actor stays a concept picture);
-    partial: wall in the engine, actor degraded; degraded: pictures beside the take only; skipped: none."""
+ACTOR_TEX = (128, 128)  # texture sides must be powers of two (BRender)
+
+
+def make_actor_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
+    """concept_actor -> 128x128 8-bit BMP in engine palette indices: the skin of the cube (shown on every face)."""
+    from secondtake import art
+    pal = pal or art.Palette.load(palette_path())
+    img = art.quantize_rgb(decode_rgb(src, *ACTOR_TEX, runner=runner), *ACTOR_TEX, pal)
+    img.save_bmp(dst, pal)
+    return dst
+
+
+def final_status(res: dict, wall_in_engine: bool, actor_in_engine: bool = False) -> str:
+    """in_engine: wall and actor are both in the engine; partial: one of them is; degraded: pictures only beside the take;
+    skipped: no pictures."""
     if not res.get("files"):
         return "skipped"
-    return "partial" if bg_in_engine else "degraded"
+    if wall_in_engine and actor_in_engine:
+        return "in_engine"
+    return "partial" if (wall_in_engine or actor_in_engine) else "degraded"

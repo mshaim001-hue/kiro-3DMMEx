@@ -32,25 +32,36 @@ def mirror(exe: Path, dst: Path) -> Path:
     return dst / exe.name
 
 
-def build(exe: Path, job_dir: Path, bmp: Path, run=subprocess.run, timeout: float = 180, env: dict | None = None) -> dict:
-    """Returns {"exe": Path, "content": Path, "root": Path}. Raises RuntimeError (short message) on any failure; the caller
-    falls back to the procedural wall."""
+def build(exe: Path, job_dir: Path, bmp: Path | None = None, run=subprocess.run, timeout: float = 180,
+          env: dict | None = None, actor_bmp: Path | None = None) -> dict:
+    """Build a job-private engine install whose secondtake.3cn has a picture wall (`bmp`, SECONDTAKE_BKGD_BMP) and/or a
+    textured cube (`actor_bmp`, SECONDTAKE_ACTOR_BMP). Returns {"exe", "content", "root", "wall", "actor"}. Raises
+    RuntimeError (short message) on any failure; the caller falls back to fewer pictures or to the procedural content."""
+    if bmp is None and actor_bmp is None:
+        raise RuntimeError("нечего встраивать")
     root = job_dir / "engine"
     shutil.rmtree(root, ignore_errors=True)
     new_exe = mirror(exe, root)
     content = root / CONTENT_REL
-    e = {**os.environ, **(env or {}), "SECONDTAKE_BUILD": str(content), "SECONDTAKE_BKGD_BMP": str(bmp)}
+    e = {**os.environ, **(env or {}), "SECONDTAKE_BUILD": str(content)}
+    e.pop("SECONDTAKE_BKGD_BMP", None)
+    e.pop("SECONDTAKE_ACTOR_BMP", None)
+    if bmp is not None:
+        e["SECONDTAKE_BKGD_BMP"] = str(bmp)
+    if actor_bmp is not None:
+        e["SECONDTAKE_ACTOR_BMP"] = str(actor_bmp)
     try:
         r = run(["xvfb-run", "-a", str(new_exe), "-A", BOOT], env=e, capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, FileNotFoundError) as ex:
         shutil.rmtree(root, ignore_errors=True)
         raise RuntimeError(f"сборка контента: {type(ex).__name__}")
     out = (r.stdout or "") + (r.stderr or "")
-    if r.returncode != 0 or not content.exists() or content.stat().st_size == 0 or "wall picture applied" not in out:
+    need = (["wall picture applied"] if bmp is not None else []) + (["actor texture applied"] if actor_bmp is not None else [])
+    if r.returncode != 0 or not content.exists() or content.stat().st_size == 0 or any(n not in out for n in need):
         tail = " | ".join(l for l in out.splitlines() if "secondtake" in l)[-200:]
         shutil.rmtree(root, ignore_errors=True)
-        raise RuntimeError(f"движок не собрал контент с фоном (код {r.returncode}): {tail}")
-    return {"exe": new_exe, "content": content, "root": root}
+        raise RuntimeError(f"движок не собрал контент с картинками (код {r.returncode}): {tail}")
+    return {"exe": new_exe, "content": content, "root": root, "wall": bmp is not None, "actor": actor_bmp is not None}
 
 
 def cleanup(info: dict | None) -> None:

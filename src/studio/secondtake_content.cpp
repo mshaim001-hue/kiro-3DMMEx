@@ -8,7 +8,11 @@
    SECONDTAKE_BKGD_BMP=<file.bmp>    with SECONDTAKE_BUILD: paint the wall pixels (not the column) from this 8-bit
                                      uncompressed 544x306 BMP whose pixels are indices of the engine palette
                                      (secondtake/art.py writes it). The column, its z-buffer and the camera are unchanged.
-                                     A bad file fails the build; the caller then falls back to the flat wall. */
+                                     A bad file fails the build; the caller then falls back to the flat wall.
+   SECONDTAKE_ACTOR_BMP=<file.bmp>   with SECONDTAKE_BUILD: the cube template gets a texture instead of the solid colour:
+                                     an 8-bit uncompressed BMP (side a power of two, palette = engine palette; secondtake/art.py
+                                     writes it) mapped on every face of the same cube (24 vertices with UVs, same size and
+                                     position, so motion and occlusion are unchanged). A bad file fails the build. */
 #include "studio.h"
 #include "secondtake.h"
 #include <cmath>
@@ -306,6 +310,71 @@ static PMODL _PmodlCube(double r)
     return MODL::PmodlNew(8, rgbrv, 12, rgbrf);
 }
 
+// Same cube as _PmodlCube, but every face has its own 4 vertices with UVs (0..0.999, image row 0 at the top), so the
+// whole picture appears on each face. Positions and faces (and so silhouette, depth and occlusion) are identical.
+static PMODL _PmodlCubeTex(double r)
+{
+    BRV rgbrv[24];
+    BRF rgbrf[12];
+    ClearPb(rgbrv, SIZEOF(rgbrv));
+    ClearPb(rgbrf, SIZEOF(rgbrf));
+    // each quad: the 4 corner indices of the 8-vertex cube (bit0 = +x, bit1 = +y, bit2 = +z) and its two triangles
+    static const int rgq[6][4] = {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 4, 5}, {2, 3, 6, 7}, {0, 2, 4, 6}, {1, 3, 5, 7}};
+    static const uint16_t rgf[12][3] = {{0, 2, 1}, {1, 2, 3}, {4, 5, 6}, {5, 7, 6}, {0, 1, 4}, {1, 5, 4},
+                                        {2, 6, 3}, {3, 6, 7}, {0, 4, 2}, {2, 4, 6}, {1, 3, 5}, {3, 7, 5}};
+    const double hi = 0.999;
+    for (int q = 0; q < 6; q++)
+        for (int k = 0; k < 4; k++)
+        {
+            int i = rgq[q][k], v = q * 4 + k;
+            bool fx = (i & 1) != 0, fy = (i & 2) != 0, fz = (i & 4) != 0;
+            rgbrv[v].p.v[0] = BrFloatToScalar(fx ? r : -r);
+            rgbrv[v].p.v[1] = BrFloatToScalar(fy ? 2 * r : 0);
+            rgbrv[v].p.v[2] = BrFloatToScalar(fz ? r : -r);
+            double u, w;
+            switch (q)
+            {
+            case 0: // z = -r, seen from behind: x mirrored
+                u = fx ? 0.0 : hi;
+                w = fy ? 0.0 : hi;
+                break;
+            case 1: // z = +r, the face the camera sees: x to the right
+                u = fx ? hi : 0.0;
+                w = fy ? 0.0 : hi;
+                break;
+            case 2: // y = 0 (bottom)
+            case 3: // y = 2r (top)
+                u = fx ? hi : 0.0;
+                w = fz ? 0.0 : hi;
+                break;
+            case 4: // x = -r: right-hand direction is +z
+                u = fz ? hi : 0.0;
+                w = fy ? 0.0 : hi;
+                break;
+            default: // x = +r: right-hand direction is -z
+                u = fz ? 0.0 : hi;
+                w = fy ? 0.0 : hi;
+                break;
+            }
+            rgbrv[v].map.v[0] = BrFloatToScalar(u);
+            rgbrv[v].map.v[1] = BrFloatToScalar(w);
+        }
+    // quad q uses new vertices q*4 .. q*4+3 in the order of rgq[q]; map the old triangle indices through it
+    for (int t = 0; t < 12; t++)
+    {
+        int q = t / 2;
+        for (int j = 0; j < 3; j++)
+        {
+            int old = rgf[t][j], pos = 0;
+            for (int k = 0; k < 4; k++)
+                if (rgq[q][k] == old)
+                    pos = k;
+            rgbrf[t].vertices[j] = (uint16_t)(q * 4 + pos);
+        }
+        rgbrf[t].smoothing = 0;
+    }
+    return MODL::PmodlNew(24, rgbrv, 12, rgbrf);
+}
 static bool _FWriteBmdlDisk(PCFL pcfl, PMODL pmodl, CNO cno)
 {
     PBMDL pbmdl = pmodl->Pbmdl();
@@ -383,13 +452,31 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     stn.SetSz(PszLit("Cube"));
     pcfl->FSetName(kctgCmtl, cnoCmtl, &stn);
-    PMTRL pmtrl = MTRL::PmtrlNew();
+    const char *pszActorBmp = getenv("SECONDTAKE_ACTOR_BMP");
+    PMTRL pmtrl = pvNil;
+    if (pszActorBmp != nullptr)
+    {
+        FNI fniTex;
+        STN stnTex;
+        stnTex.SetSz(pszActorBmp);
+        PGL pglclrTex = GPT::PglclrGetPalette();
+        if (fniTex.FBuildFromPath(&stnTex) && pglclrTex != pvNil)
+            pmtrl = MTRL::PmtrlNewFromBmp(&fniTex, pglclrTex);
+        ReleasePpo(&pglclrTex);
+        if (pmtrl == pvNil)
+        {
+            fprintf(stderr, "secondtake: SECONDTAKE_ACTOR_BMP unusable (need 8-bit uncompressed BMP, power-of-two sides)\n");
+            return false;
+        }
+    }
+    else
+        pmtrl = MTRL::PmtrlNew();
     if (pmtrl == pvNil || !pmtrl->FWrite(pcfl, kctgMtrl, &cno) ||
         !pcfl->FAdoptChild(kctgCmtl, cnoCmtl, kctgMtrl, cno, 0))
         return false;
     ReleasePpo(&pmtrl);
     // BMDL chid 0
-    PMODL pmodl = _PmodlCube(0.6);
+    PMODL pmodl = pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
     if (pmodl == pvNil)
         return false;
     // MODL::FWrite copies in-memory br_face (pointer-sized material field) while MODL::_FInit reads
@@ -419,6 +506,8 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
     if (!_FAddGl(pcfl, pgl, kctgGlxf, &cno) || !pcfl->FAdoptChild(kctgActn, cnoActn, kctgGlxf, cno, 0))
         return false;
     ReleasePpo(&pgl);
+    if (pszActorBmp != nullptr)
+        fprintf(stderr, "secondtake: actor texture applied from %s\n", pszActorBmp);
     fprintf(stderr, "secondtake: tmpl 0x%x built\n", (unsigned)cnoTmpl);
     return true;
 }

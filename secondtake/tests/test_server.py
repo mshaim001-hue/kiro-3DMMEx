@@ -41,7 +41,7 @@ def srv(tmp_path, monkeypatch):
     monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real_parse("за колонной 2,25", cfg, llm=fake_llm))
     def fake_post(raw, outdir, **kw):  # no ffmpeg / network in server tests
         (outdir / "take-modern.mp4").write_bytes(b"MODERN")
-        return {"status": "ffmpeg only", "modern_mp4": "take-modern.mp4", "poster": None, "notes": []}
+        return {"status": "ffmpeg only", "modern_mp4": "take-modern.mp4", "poster": None, "stills": [], "notes": []}
     monkeypatch.setattr(server.post, "run", fake_post)
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.H)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -150,17 +150,19 @@ def _wall_setup(server, monkeypatch, tmp_path, build_ok):
     monkeypatch.setattr(server.assets, "run", fake_assets)
     monkeypatch.setattr(server.assets, "make_bkgd_bmp", lambda src, dst, **kw: (dst.write_bytes(b"BM"), dst)[1])
     monkeypatch.setattr(server.assets, "make_actor_bmp", lambda src, dst, **kw: (dst.write_bytes(b"BM"), dst)[1])
+    monkeypatch.setattr(server.assets, "make_actor_cutout_bmp", lambda src, dst, **kw: (dst.write_bytes(b"BM"), dst)[1])
     used = {"calls": []}
 
-    def fake_build(exe, job_dir, bmp=None, actor_bmp=None, **kw):
-        used["calls"].append((bmp is not None, actor_bmp is not None))
-        if build_ok is not True and (bmp, actor_bmp) != build_ok(bmp, actor_bmp):
+    def fake_build(exe, job_dir, bmp=None, actor_bmp=None, actor_shape="cube", **kw):
+        used["calls"].append((bmp is not None, actor_bmp is not None, actor_shape if actor_bmp else None))
+        if build_ok is not True and (bmp, actor_bmp) != build_ok(bmp, actor_bmp, actor_shape):
             raise RuntimeError("engine said no")
         root = job_dir / "engine"; root.mkdir(parents=True, exist_ok=True)
         (root / "secondtake.3cn").write_bytes(b"CUSTOM-3CN")
         used["built"] = True
         return {"exe": root / "3dmovie", "content": root / "secondtake.3cn", "root": root,
-                "wall": bmp is not None, "actor": actor_bmp is not None}
+                "wall": bmp is not None, "actor": actor_bmp is not None,
+                "actor_shape": actor_shape if actor_bmp is not None else None}
     monkeypatch.setattr(server.overlay, "build", fake_build)
     return used
 
@@ -170,7 +172,7 @@ def test_wall_and_actor_in_engine_give_in_engine_status(srv, monkeypatch, tmp_pa
     used = _wall_setup(server, monkeypatch, tmp_path, True)
     code, b = post(base, "заяц уходит за дерево")
     j = wait(base, b["id"])
-    assert j["status"] == "готово" and used["built"] and used["calls"] == [(True, True)]
+    assert j["status"] == "готово" and used["built"] and used["calls"] == [(True, True, "billboard")]
     assert j["assets"]["status"] == "in_engine" and j["assets"]["wall_in_engine"] and j["assets"]["actor_in_engine"]
     assert any("актёр из Muse Image" in n for n in j["assets"]["notes"])
     zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
@@ -180,22 +182,32 @@ def test_wall_and_actor_in_engine_give_in_engine_status(srv, monkeypatch, tmp_pa
 
 def test_actor_texture_failure_keeps_the_wall_and_is_partial(srv, monkeypatch, tmp_path):
     server, base, src = srv
-    used = _wall_setup(server, monkeypatch, tmp_path, lambda bmp, actor: (bmp, None))  # the engine refuses any actor texture
+    used = _wall_setup(server, monkeypatch, tmp_path, lambda bmp, actor, shape: (bmp, None))  # the engine refuses any actor
     code, b = post(base, "заяц уходит за дерево")
     j = wait(base, b["id"])
-    assert j["status"] == "готово" and used["calls"] == [(True, True), (True, False)]
+    assert j["status"] == "готово" and used["calls"] == [(True, True, "billboard"), (True, True, "cube"), (True, False, None)]
     assert j["assets"]["status"] == "partial" and j["assets"]["wall_in_engine"] and not j["assets"]["actor_in_engine"]
     assert any("актёр остаётся концептом" in n for n in j["assets"]["notes"])
 
 
 def test_engine_failure_falls_back_to_flat_content_and_still_renders(srv, monkeypatch, tmp_path):
     server, base, src = srv
-    used = _wall_setup(server, monkeypatch, tmp_path, lambda bmp, actor: ("refused", "refused"))  # every build fails
+    used = _wall_setup(server, monkeypatch, tmp_path, lambda bmp, actor, shape: ("refused", "refused"))  # every build fails
     code, b = post(base, "заяц уходит за дерево")
     j = wait(base, b["id"])
     assert j["status"] == "готово" and j["assets"]["status"] == "degraded"
     assert not j["assets"]["wall_in_engine"] and not j["assets"]["actor_in_engine"]
-    assert used["calls"] == [(True, True), (True, False), (False, True)]
+    assert used["calls"] == [(True, True, "billboard"), (True, True, "cube"), (True, False, None), (False, True, "billboard"), (False, True, "cube")]
     assert any("в движок не вошло" in n for n in j["assets"]["notes"])
     zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
     assert zf.read("second-take/secondtake.3cn") == b"CONTENT"  # the reference content
+
+
+def test_cube_texture_is_the_fallback_when_the_sprite_is_refused(srv, monkeypatch, tmp_path):
+    server, base, src = srv
+    used = _wall_setup(server, monkeypatch, tmp_path, lambda bmp, actor, shape: (bmp, actor) if shape == "cube" else ("no", "no"))
+    code, b = post(base, "заяц уходит за дерево")
+    j = wait(base, b["id"])
+    assert j["status"] == "готово" and used["calls"] == [(True, True, "billboard"), (True, True, "cube")]
+    assert j["assets"]["status"] == "in_engine" and j["assets"]["actor_shape"] == "cube"
+    assert any("в движок не вошло" in n for n in j["assets"]["notes"])

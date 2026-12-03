@@ -31,6 +31,13 @@ def env(monkeypatch):
     monkeypatch.setattr(post.shutil, "which", lambda n: "/usr/bin/ffmpeg")
 
 
+def img_ok(calls):
+    def urlopen(req, timeout):
+        calls.append((req.full_url, json.loads(req.data)))
+        return Resp(json.dumps({"data": [{"b64_json": base64.b64encode(b"IMG").decode()}], "output_format": "webp"}).encode())
+    return urlopen
+
+
 class Resp(io.BytesIO):
     def __enter__(self):
         return self
@@ -96,10 +103,31 @@ def test_image_400_retries_minimal_body_then_degrades(tmp_path, monkeypatch):
     def run(cmd, **kw):
         Path(cmd[-1]).write_bytes(b"X"); return Done()
     res = post.run(raw, tmp_path, runner=run, urlopen=urlopen)
-    assert res["status"] == "ffmpeg only" and res["modern_mp4"] and res["poster"] is None
-    assert len(bodies) == 2 and "reasoning_strength" in bodies[0] and "reasoning_strength" not in bodies[1]
+    assert res["status"] == "ffmpeg only" and res["modern_mp4"] and res["poster"] is None and res["stills"] == []
+    assert len(bodies) == 6  # three key frames, each: full body, then the documented minimum
+    assert sum("reasoning_strength" in b for b in bodies) == 3
     note = " ".join(res["notes"])
     assert "HTTP 400" in note and "secret-abc" not in note
+
+
+def test_three_stills_are_made_and_anchored_on_concept_art(tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "k")
+    raw = tmp_path / "take.mp4"; raw.write_bytes(b"RAW")
+    bg = tmp_path / "concept-bg.webp"; bg.write_bytes(b"RIFFxxxxWEBP")
+    ac = tmp_path / "concept-actor.png"; ac.write_bytes(b"\x89PNGxxxx")
+    seeks = []
+    def run(cmd, **kw):
+        if "-ss" in cmd:
+            seeks.append(float(cmd[cmd.index("-ss") + 1]))
+        Path(cmd[-1]).write_bytes(b"X"); return Done()
+    calls = []
+    res = post.run(raw, tmp_path, runner=run, urlopen=img_ok(calls),
+                   assets={"paths": {"concept_bg": str(bg), "concept_actor": str(ac)}, "labels": {"actor": "заяц", "object": "дерево"}})
+    assert res["status"] == "ffmpeg + image" and res["poster"] == "take-modern-poster.webp"
+    assert res["stills"] == ["take-modern-still-2.webp", "take-modern-still-3.webp"] and len(calls) == 3
+    assert seeks == sorted(seeks) and len(set(seeks)) == 3  # start, middle, end of the take
+    body = calls[0][1]
+    assert len(body["images"]) == 3 and "character" in body["prompt"] and "заяц" in body["prompt"]
 
 
 def test_image_can_be_switched_off(tmp_path, monkeypatch):

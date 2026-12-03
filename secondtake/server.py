@@ -111,7 +111,8 @@ def _zip(outdir: Path, job: dict) -> Path:
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(outdir / "take.3mm", "second-take/take.3mm")
         zf.write(outdir / "secondtake.3cn" if (outdir / "secondtake.3cn").exists() else CONTENT, "second-take/secondtake.3cn")
-        for extra in (outdir / post.OUT_MP4, *outdir.glob(post.OUT_POSTER + ".*"), *outdir.glob("concept-*")):
+        for extra in (outdir / post.OUT_MP4, *outdir.glob(post.OUT_POSTER + ".*"), *outdir.glob("take-modern-still-*"),
+                      *outdir.glob("concept-*")):
             if extra.exists():
                 zf.write(extra, f"second-take/{extra.name}")
         zf.writestr("second-take/README.txt", readme)
@@ -157,28 +158,32 @@ def _job(jid: str):
             athread.join(ASSET_WAIT)
             res = box.get("r")
             if res and assets.palette_path().exists():
-                bg = ac = None
+                made = {}
                 for key, make, name in (("concept_bg", assets.make_bkgd_bmp, "bkgd.bmp"),
+                                        ("concept_actor", assets.make_actor_cutout_bmp, "actor-cutout.bmp"),
                                         ("concept_actor", assets.make_actor_bmp, "actor.bmp")):
                     if res["paths"].get(key):
                         try:
-                            p = make(Path(res["paths"][key]), outdir / name)
-                            bg, ac = (p, ac) if key == "concept_bg" else (bg, p)
+                            made[name] = make(Path(res["paths"][key]), outdir / name)
                         except Exception as e:
-                            res["notes"].append(f"{key}: не подготовлена для движка: {e}")
-                # most to least: wall + actor, wall only, actor only; every failure falls back to the next, then to flat content
+                            res["notes"].append(f"{name}: не подготовлена для движка: {e}")
+                bg, cut, cube = made.get("bkgd.bmp"), made.get("actor-cutout.bmp"), made.get("actor.bmp")
+                # best to worst: wall + sprite, wall + textured cube, wall only, sprite only, cube only; each failure falls back
+                # to the next, and finally to the flat procedural content
                 tries = []
-                for pair in ((bg, ac), (bg, None), (None, ac)):
-                    if pair != (None, None) and pair not in tries:
-                        tries.append(pair)
-                for w, a in tries:
+                for t in ((bg, cut, "billboard"), (bg, cube, "cube"), (bg, None, "cube"), (None, cut, "billboard"),
+                          (None, cube, "cube")):
+                    if (t[0], t[1]) != (None, None) and t not in tries:
+                        tries.append(t)
+                for w, a, shape in tries:
                     try:
-                        ov = overlay.build(Path(EXE), outdir, w, actor_bmp=a)
+                        ov = overlay.build(Path(EXE), outdir, w, actor_bmp=a, actor_shape=shape)
                         shutil.copy2(ov["content"], outdir / "secondtake.3cn")  # the ZIP gets the same content
                         break
                     except Exception as e:
                         ov = None
-                        res["notes"].append(f"в движок не вошло ({'фон' if w else ''}{' + ' if w and a else ''}{'актёр' if a else ''}): {e}")
+                        res["notes"].append("в движок не вошло (" + " + ".join(
+                            x for x, f in (("фон", w), (f"актёр: {'спрайт' if shape == 'billboard' else 'куб'}", a)) if f) + f"): {e}")
         job["stage"] = "движок: правка маршрута"
         try:
             job["render"] = _render(rep.ops, outdir, job, exe=ov["exe"] if ov else None)
@@ -193,9 +198,10 @@ def _job(jid: str):
         wall_in, actor_in = bool(ov and ov["wall"]), bool(ov and ov["actor"])
         job["assets"]["status"] = assets.final_status(job["assets"], wall_in, actor_in)
         job["assets"]["wall_in_engine"], job["assets"]["actor_in_engine"] = wall_in, actor_in
+        job["assets"]["actor_shape"] = ov.get("actor_shape") if ov else None
         if wall_in or actor_in:
             job["assets"]["notes"].append("в движке: " + ", ".join(
-                x for x, f in (("фон из Muse Image", wall_in), ("актёр из Muse Image (текстура куба)", actor_in)) if f)
+                x for x, f in (("фон из Muse Image", wall_in), (("актёр из Muse Image (вырезанный спрайт)" if ov and ov.get("actor_shape") == "billboard" else "актёр из Muse Image (текстура куба)"), actor_in)) if f)
                 + ("; актёр остаётся концептом" if not actor_in else ""))
         job["modern"] = post.run(outdir / "take.mp4", outdir, assets=job["assets"])  # never raises; raw take stays primary
         _zip(outdir, job)
@@ -205,6 +211,8 @@ def _job(jid: str):
         for k, fn in job["assets"]["files"].items():
             job["files"][k] = f"/files/jobs/{jid}/{fn}"
         job["assets"] = {k: v for k, v in job["assets"].items() if k != "paths"}  # no server paths in the API
+        if job["modern"]["stills"]:
+            job["files"]["modern_stills"] = [f"/files/jobs/{jid}/{n}" for n in job["modern"]["stills"]]
         if job["modern"]["poster"]:
             job["files"]["poster"] = f"/files/jobs/{jid}/{job['modern']['poster']}"
         job["status"] = "готово"
@@ -275,7 +283,7 @@ class H(BaseHTTPRequestHandler):
             if j and j.get("stage"):
                 j["seconds"] = round(time.time() - j["t0"], 1)
             return self._send(200 if j else 404, j or {"error": "нет такой задачи"})
-        m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip|take-modern\.mp4|take-modern-poster\.(?:webp|png|jpg)|concept-[a-z0-9-]+\.(?:webp|png|jpg))", path)
+        m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip|take-modern\.mp4|take-modern-poster\.(?:webp|png|jpg)|take-modern-still-[23]\.(?:webp|png|jpg)|concept-[a-z0-9-]+\.(?:webp|png|jpg))", path)
         if m:
             f = WORK / m.group(1) / m.group(2)
             if f.exists():

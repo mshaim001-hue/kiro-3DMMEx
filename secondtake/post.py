@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from secondtake import nlu
 
@@ -47,11 +48,21 @@ def ffmpeg_modern(src: Path, dst: Path, run=subprocess.run, timeout: float = 180
     tmp.replace(dst)
 
 
+def duration_s(src: Path, run=subprocess.run) -> float:
+    exe = shutil.which("ffprobe")
+    try:
+        r = run([exe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(src)],
+                capture_output=True, text=True, timeout=30)
+        return float(r.stdout.strip())
+    except Exception:
+        return 7.5  # the 45-frame demo scene at 6 fps
+
+
 def key_frame(src: Path, dst_png: Path, run=subprocess.run, at_s: float = 3.0) -> None:
     exe = shutil.which("ffmpeg")
     if not exe:
         raise RuntimeError("ffmpeg не найден")
-    r = run([exe, "-loglevel", "error", "-y", "-ss", str(at_s), "-i", str(src), "-frames:v", "1", str(dst_png)],
+    r = run([exe, "-loglevel", "error", "-y", "-ss", f"{at_s:.2f}", "-i", str(src), "-frames:v", "1", str(dst_png)],
             capture_output=True, text=True, timeout=60)
     if r.returncode != 0 or not dst_png.exists():
         raise RuntimeError("не удалось взять ключевой кадр")
@@ -106,10 +117,15 @@ def muse_image_generate(prompt: str, size: str = "1792x1024", urlopen=urllib.req
                       urlopen=urlopen, timeout=timeout)
 
 
+STILL_AT = (0.18, 0.5, 0.82)  # fractions of the take: start, middle, end
+
+
 def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.urlopen, assets: dict | None = None) -> dict:
     """Returns {"status": "ffmpeg only"|"ffmpeg + image"|"unavailable", "modern_mp4": name|None, "poster": name|None,
-    "notes": [...]}. Never raises."""
-    res = {"status": "unavailable", "modern_mp4": None, "poster": None, "notes": []}
+    "stills": [names], "notes": [...]}. Never raises. The raw retro take is never modified.
+    Modern = post-processing only: ffmpeg grade of the whole take, plus up to 3 key frames restyled by Muse Image (edits),
+    each anchored on the concept art of the job (setting and character) when it exists."""
+    res = {"status": "unavailable", "modern_mp4": None, "poster": None, "stills": [], "notes": []}
     try:
         ffmpeg_modern(raw, outdir / OUT_MP4, run=runner)
     except Exception as e:  # post is optional: the raw take stays the result
@@ -119,20 +135,52 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
     if not image_enabled():
         res["notes"].append("Muse Image пропущен: нет ключа или отключён (SECONDTAKE_MODERN_IMAGE=0)")
         return res
+    refs, prompt = [], STYLE_PROMPT
+    paths = (assets or {}).get("paths", {})
+    names = []
+    for key, what in (("concept_bg", "the setting"), ("concept_actor", "the character")):
+        pth = paths.get(key)
+        if pth and Path(pth).exists():
+            refs.append(Path(pth).read_bytes())
+            names.append(what)
+    if refs:
+        order = ["second", "third"]
+        prompt += " The following images are concept art made from the same story, in this order: " + "; ".join(
+            f"the {order[i]} image is {what}" for i, what in enumerate(names)) + (
+            ". Take their style, lighting and mood, and redraw the character of the first image like the concept character."
+            if "the character" in names else ". Take their style, lighting and mood.")
+        lab = (assets or {}).get("labels") or {}
+        if lab.get("actor") or lab.get("object"):
+            prompt += f" The cube/sprite stands for: {lab.get('actor') or 'the actor'}; the column stands for: {lab.get('object') or 'the column'}."
     try:
-        png = outdir / "keyframe.png"
-        key_frame(raw, png, run=runner)
-        refs, prompt = [], STYLE_PROMPT
-        bg = (assets or {}).get("paths", {}).get("concept_bg")
-        if bg and Path(bg).exists():  # anchor the poster on the concept art generated from the script
-            refs.append(Path(bg).read_bytes())
-            prompt += " The second image is concept art of the intended setting: take its style, lighting and mood."
-            lab = (assets or {}).get("labels") or {}
-            if lab.get("actor") or lab.get("object"):
-                prompt += f" The cube stands for: {lab.get('actor') or 'the cube'}; the column stands for: {lab.get('object') or 'the column'}."
-        blob, ext = muse_image_edit(png.read_bytes(), urlopen=urlopen, refs=refs, prompt=prompt)
-        (outdir / (OUT_POSTER + ext)).write_bytes(blob)
-        res.update(status="ffmpeg + image", poster=OUT_POSTER + ext)
+        total = duration_s(raw, run=runner)
+        frames = []
+        for i, f in enumerate(STILL_AT, 1):
+            png = outdir / f"keyframe-{i}.png"
+            try:
+                key_frame(raw, png, run=runner, at_s=max(0.0, min(total - 0.2, total * f)))
+                frames.append((i, png))
+            except Exception as e:
+                res["notes"].append(f"кадр {i}: {e}")
+        def one(item):
+            i, png = item
+            try:
+                blob, ext = muse_image_edit(png.read_bytes(), urlopen=urlopen, refs=refs, prompt=prompt)
+                name = (OUT_POSTER if i == 1 else f"take-modern-still-{i}") + ext
+                (outdir / name).write_bytes(blob)
+                return i, name, None
+            except Exception as e:
+                return i, None, f"Muse Image, кадр {i}: {e}"
+        with ThreadPoolExecutor(max_workers=3) as pool:  # each edit takes ~10-35 s: run them together
+            for i, name, err in sorted(pool.map(one, frames)):
+                if name and i == 1:
+                    res["poster"] = name
+                elif name:
+                    res["stills"].append(name)
+                else:
+                    res["notes"].append(err)
     except Exception as e:
         res["notes"].append(f"Muse Image недоступен, остался ffmpeg: {e}")
+    if res["poster"] or res["stills"]:
+        res["status"] = "ffmpeg + image"
     return res

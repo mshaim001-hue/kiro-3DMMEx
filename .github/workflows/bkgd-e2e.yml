@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/script-muse-pipeline]
-    paths: ['.github/workflows/bkgd-e2e.yml', 'scripts/wall-check.py', 'scripts/actor-check.py', 'src/studio/secondtake_content.cpp', 'secondtake/server.py', 'secondtake/overlay.py',
-            'secondtake/art.py', 'secondtake/assets.py', 'secondtake/data/engine.palette']
+    paths: ['.github/workflows/bkgd-e2e.yml', 'scripts/wall-check.py', 'scripts/actor-check.py', 'scripts/billboard-check.py', 'src/studio/secondtake_content.cpp', 'secondtake/server.py', 'secondtake/overlay.py',
+            'secondtake/art.py', 'secondtake/post.py', 'secondtake/assets.py', 'secondtake/data/engine.palette']
 jobs:
   wall:
     runs-on: ubuntu-latest
@@ -70,6 +70,16 @@ jobs:
           info2 = overlay.build(Path("dist/sdl-debug/3dmovie").resolve(), Path("out/job2").resolve(), bmp.resolve(), actor_bmp=abmp.resolve())
           print(f"actor texture + overlay build: {time.time() - t:.1f}s", info2["content"].stat().st_size, "bytes content")
           Path("out/overlay2.txt").write_text(f"{info2['exe']}\n")
+          # billboard: a blocky character on white; the background is cut away (index 0), the sprite replaces the cube
+          subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                          "color=c=white:s=512x512,drawbox=x=150:y=120:w=210:h=330:color=red:t=fill,"
+                          "drawbox=x=190:y=60:w=130:h=110:color=orange:t=fill,drawbox=x=220:y=90:w=20:h=20:color=black:t=fill",
+                          "-frames:v", "1", "out/character.png"], check=True)
+          cut = assets.make_actor_cutout_bmp(Path("out/character.png"), Path("out/actor-cutout.bmp"), pal=pal)
+          info3 = overlay.build(Path("dist/sdl-debug/3dmovie").resolve(), Path("out/job3").resolve(), bmp.resolve(),
+                                actor_bmp=cut.resolve(), actor_shape="billboard")
+          print("billboard overlay built", info3["content"].stat().st_size, "bytes content")
+          Path("out/overlay3.txt").write_text(f"{info3['exe']}\n")
           PY
       - name: Same take, flat wall vs picture wall
         run: |
@@ -84,6 +94,13 @@ jobs:
           scripts/secondtake-take.sh "$(cat out/overlay2.txt)" out/front.3mm "$OPS" out/t-actor | tail -3
           python3 scripts/actor-check.py out/t-flat/frames out/t-wall/frames out/t-actor/frames 1 10 20 30 40
           python3 scripts/wall-check.py out/t-flat/frames out/t-wall/frames 1 40 >/dev/null
+          echo "--- billboard actor: same 'goes behind the column' take with flat / Muse wall / Muse wall + sprite"
+          BOPS="move:0:0:2:-1:0:0:-4"
+          scripts/secondtake-take.sh dist/sdl-debug/3dmovie out/front.3mm "$BOPS" out/b-flat | tail -2
+          scripts/secondtake-take.sh "$OVEXE" out/front.3mm "$BOPS" out/b-wall | tail -2
+          scripts/secondtake-take.sh "$(cat out/overlay3.txt)" out/front.3mm "$BOPS" out/b-sprite | tail -2
+          python3 scripts/billboard-check.py out/b-flat/frames out/b-wall/frames out/b-sprite/frames 1 8 13 18 25 40
+          python3 scripts/chain-check.py out/t-orig/events.txt out/b-sprite/events.txt "$BOPS"
           echo "--- motion/occlusion events of the textured take vs predict()"
           python3 scripts/chain-check.py out/t-orig/events.txt out/t-actor/events.txt "$OPS"
           echo "--- motion/occlusion events of the picture-wall take vs predict()"
@@ -96,6 +113,7 @@ jobs:
           from pathlib import Path; from secondtake import post
           r = post.run(Path('out/t-wall/take.mp4'), Path('out/t-wall')); print(r); assert r['status']=='ffmpeg only'"
           for t in flat wall actor; do ffmpeg -loglevel error -y -i out/t-$t/frames/cel0000.dib out/frame1-$t.png; done
+          for t in flat wall sprite; do ffmpeg -loglevel error -y -i out/b-$t/frames/cel0000.dib out/b-frame1-$t.png; ffmpeg -loglevel error -y -i out/b-$t/frames/cel0012.dib out/b-frame13-$t.png; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -109,6 +127,9 @@ jobs:
             out/t-wall/take.mp4
             out/t-actor/take.mp4
             out/frame1-actor.png
+            out/b-frame*.png
+            out/character.png
+            out/actor-cutout.bmp
             out/actor.bmp
             out/t-wall/take-modern.mp4
             out/t-flat/take.mp4

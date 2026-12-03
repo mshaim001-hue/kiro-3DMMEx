@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from secondtake import nlu, post
 
+WALL_DITHER = 28.0  # Bayer amplitude (levels per channel) for the smooth wall picture
 BG_SIZE = (544, 306)  # engine background size (art.BKGD_SIZE); a ready-made crop for a future C++ import path
 
 
@@ -31,14 +32,16 @@ def _clean(x) -> str:
 
 
 def prompts(labels: dict, script: str) -> tuple[str, str]:
+    """(wall prompt, actor prompt). Fixed wording, see .kiro/decisions/005 item 24:
+    wall: big simple shapes, no fine noise (it is quantized to 256 colours at 544x306), calm centre where the column stands;
+    actor: one big character on a plain white background, so the background can be cut away."""
     actor, obj = _clean(labels.get("actor")) or "a cube", _clean(labels.get("object")) or "a column"
-    ctx = _clean(script) if script else ""
-    ctx = ctx[:200]
-    bg = (f"Concept art, 16:9 wide stage backdrop for a short low-poly 3D animation: a simple clean scene with one {obj} "
-          f"in the middle-right, an empty open space on the left for a character to walk through. No characters, no text. "
-          f"Story context: {ctx}")
-    ac = (f"Concept art of a cute low-poly 3D character: {actor}. Centered, full body, plain flat solid background, "
-          f"no text, simple readable silhouette.")
+    ctx = _clean(script)[:200] if script else ""
+    bg = (f"Stage backdrop for a short low-poly 3D animation, wide 16:9. Setting inspired by this story: {ctx}. "
+          f"Large simple shapes, flat soft colours, smooth gradients, no small noise and no fine detail, no text, no characters. "
+          f"Keep the centre of the picture calm and empty: a tall thin {obj} will be placed there.")
+    ac = (f"One single character, large and centered, full body: {actor}. Plain solid white background, no ground, no shadow, "
+          f"no text, no other objects. Simple bold shapes, flat colours, clear silhouette.")
     return bg, ac
 
 
@@ -108,12 +111,13 @@ def decode_rgb(src: Path, w: int = BG_SIZE[0], h: int = BG_SIZE[1], runner=subpr
 def make_bkgd_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
     from secondtake import art
     pal = pal or art.Palette.load(palette_path())
-    img = art.quantize_rgb(decode_rgb(src, runner=runner), *BG_SIZE, pal)
+    img = art.quantize_rgb(decode_rgb(src, runner=runner), *BG_SIZE, pal, dither=WALL_DITHER)
     img.save_bmp(dst, pal)
     return dst
 
 
 ACTOR_TEX = (128, 128)  # texture sides must be powers of two (BRender)
+ACTOR_CUT = (256, 256)  # cut-out sprite texture
 
 
 def make_actor_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
@@ -121,6 +125,20 @@ def make_actor_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Pat
     from secondtake import art
     pal = pal or art.Palette.load(palette_path())
     img = art.quantize_rgb(decode_rgb(src, *ACTOR_TEX, runner=runner), *ACTOR_TEX, pal)
+    img.save_bmp(dst, pal)
+    return dst
+
+
+def make_actor_cutout_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
+    """concept_actor -> 256x256 8-bit BMP, plain background removed (palette index 0 = transparent). Raises RuntimeError when
+    the cut-out is implausible (nothing removed, or almost everything removed): the caller then uses the cube texture."""
+    from secondtake import art
+    pal = pal or art.Palette.load(palette_path())
+    w, h = ACTOR_CUT
+    img = art.cutout_rgb(decode_rgb(src, w, h, runner=runner), w, h, pal)
+    opaque = sum(1 for r in img.px for v in r if v != art.TRANSPARENT) / (w * h)
+    if not 0.03 <= opaque <= 0.85:
+        raise RuntimeError(f"вырез не получился (непрозрачных пикселей {opaque:.0%})")
     img.save_bmp(dst, pal)
     return dst
 

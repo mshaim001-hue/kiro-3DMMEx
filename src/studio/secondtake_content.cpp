@@ -12,7 +12,11 @@
    SECONDTAKE_ACTOR_BMP=<file.bmp>   with SECONDTAKE_BUILD: the cube template gets a texture instead of the solid colour:
                                      an 8-bit uncompressed BMP (side a power of two, palette = engine palette; secondtake/art.py
                                      writes it) mapped on every face of the same cube (24 vertices with UVs, same size and
-                                     position, so motion and occlusion are unchanged). A bad file fails the build. */
+                                     position, so motion and occlusion are unchanged). A bad file fails the build.
+   SECONDTAKE_ACTOR_SHAPE=billboard  with SECONDTAKE_ACTOR_BMP: instead of the cube, a flat sprite facing the camera (3 x 3
+                                     world units, bottom centre on the route point). Palette index 0 of the BMP is transparent,
+                                     so a cut-out character shows as its own silhouette. The z-buffer still hides it behind
+                                     the column. Default (unset or "cube"): the textured cube above. */
 #include "studio.h"
 #include "secondtake.h"
 #include <cmath>
@@ -375,6 +379,27 @@ static PMODL _PmodlCubeTex(double r)
     }
     return MODL::PmodlNew(24, rgbrv, 12, rgbrf);
 }
+// Sprite facing the camera (+z), w x h world units, bottom centre at the origin, both sides, UV 0..0.999 (image row 0 on top).
+// Same construction as the cut-outs of secondtake_assemble.cpp.
+static PMODL _PmodlSprite(double w, double h)
+{
+    BRV rgbrv[4];
+    BRF rgbrf[4];
+    ClearPb(rgbrv, SIZEOF(rgbrv));
+    ClearPb(rgbrf, SIZEOF(rgbrf));
+    for (int i = 0; i < 4; i++)
+    {
+        rgbrv[i].p.v[0] = BrFloatToScalar((i & 1) ? w / 2 : -w / 2);
+        rgbrv[i].p.v[1] = BrFloatToScalar((i & 2) ? h : 0);
+        rgbrv[i].map.v[0] = BrFloatToScalar((i & 1) ? 0.999 : 0.0);
+        rgbrv[i].map.v[1] = BrFloatToScalar((i & 2) ? 0.0 : 0.999);
+    }
+    static const uint16_t rgf[4][3] = {{0, 1, 3}, {0, 3, 2}, {0, 3, 1}, {0, 2, 3}};
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 3; j++)
+            rgbrf[i].vertices[j] = rgf[i][j];
+    return MODL::PmodlNew(4, rgbrv, 4, rgbrf);
+}
 static bool _FWriteBmdlDisk(PCFL pcfl, PMODL pmodl, CNO cno)
 {
     PBMDL pbmdl = pmodl->Pbmdl();
@@ -453,6 +478,8 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
     stn.SetSz(PszLit("Cube"));
     pcfl->FSetName(kctgCmtl, cnoCmtl, &stn);
     const char *pszActorBmp = getenv("SECONDTAKE_ACTOR_BMP");
+    const char *pszShape = getenv("SECONDTAKE_ACTOR_SHAPE");
+    bool fBillboard = pszActorBmp != nullptr && pszShape != nullptr && strcmp(pszShape, "billboard") == 0;
     PMTRL pmtrl = pvNil;
     if (pszActorBmp != nullptr)
     {
@@ -461,7 +488,7 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         stnTex.SetSz(pszActorBmp);
         PGL pglclrTex = GPT::PglclrGetPalette();
         if (fniTex.FBuildFromPath(&stnTex) && pglclrTex != pvNil)
-            pmtrl = MTRL::PmtrlNewFromBmp(&fniTex, pglclrTex);
+            pmtrl = MTRL::PmtrlNewFromBmp(&fniTex, fBillboard ? pvNil : pglclrTex); // billboard: indices as they are (0 = transparent)
         ReleasePpo(&pglclrTex);
         if (pmtrl == pvNil)
         {
@@ -476,7 +503,7 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     ReleasePpo(&pmtrl);
     // BMDL chid 0
-    PMODL pmodl = pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
+    PMODL pmodl = fBillboard ? _PmodlSprite(3.0, 3.0) : pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
     if (pmodl == pvNil)
         return false;
     // MODL::FWrite copies in-memory br_face (pointer-sized material field) while MODL::_FInit reads
@@ -507,7 +534,7 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     ReleasePpo(&pgl);
     if (pszActorBmp != nullptr)
-        fprintf(stderr, "secondtake: actor texture applied from %s\n", pszActorBmp);
+        fprintf(stderr, "secondtake: actor texture applied from %s (%s)\n", pszActorBmp, fBillboard ? "billboard" : "cube");
     fprintf(stderr, "secondtake: tmpl 0x%x built\n", (unsigned)cnoTmpl);
     return true;
 }

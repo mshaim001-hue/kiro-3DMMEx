@@ -36,7 +36,7 @@
   <div><b>Дубль</b> (ретро, движок) <span id="dl"></span><video id="v1" controls loop muted></video></div>
 </div>
 <div id="modernbox" hidden>
-  <p><b>Современный</b> <span id="mstatus" class="muted"></span> <span id="mdl"></span></p>
+  <p><b>Современный</b> <span class="muted">(пост-обработка: ffmpeg + Muse Image; это не движок. Ретро-дубль слева и выше нарисован самим 3D Movie Maker.)</span> <span id="mstatus" class="muted"></span> <span id="mdl"></span></p>
   <video id="v2" controls loop muted></video>
   <div id="poster"></div>
   <div id="concept"></div>
@@ -95,7 +95,9 @@ function show(j) {
   if (j.understood && j.understood.length) h = `<div class="muted"><b>Как поняли:</b><ul>` + j.understood.map(u =>
       `<li>${esc(u.said)} → ${esc(u.slot)} <span class="muted">(${u.kind === 'actor' ? 'актёр' : 'объект'} сцены${u.remapped ? ', подставлено вместо вашего названия' : ''})</span></li>`).join('') +
       (j.assets && j.assets.wall_in_engine ? `<li><b>Фон из Muse Image в движке</b> <span class="muted">(картинка приведена к палитре движка; колонна и глубина прежние)</span></li>` : '') +
-      (j.assets && j.assets.actor_in_engine ? `<li><b>Актёр из Muse Image в движке</b> <span class="muted">(картинка натянута на куб-актёра, размер и движение прежние)</span></li>` : '') +
+      (j.assets && j.assets.actor_in_engine ? (j.assets.actor_shape === 'billboard'
+        ? `<li><b>Актёр из Muse Image в движке</b> <span class="muted">(персонаж вырезан из картинки и стоит в сцене плоским спрайтом лицом к камере; колонна его закрывает как раньше)</span></li>`
+        : `<li><b>Актёр из Muse Image в движке</b> <span class="muted">(картинка натянута на куб-актёра, размер и движение прежние)</span></li>`) : '') +
       `</ul></div>` + h;
   $('result').innerHTML = h;
   $('modernbox').hidden = !(j.files && j.files.modern_mp4);
@@ -112,7 +114,9 @@ function show(j) {
                  if (j.files.modern_mp4) {
                    $('v2').src = j.files.modern_mp4 + '?t=' + Date.now();
                    $('mdl').innerHTML = `<a href="${j.files.modern_mp4}?download=1">скачать современный MP4</a>`;
-                   $('poster').innerHTML = j.files.poster ? `<p class="muted">Постер (Muse Image, один ключевой кадр):</p><img src="${j.files.poster}" alt="постер" style="max-width:100%">` : '';
+                   const stills = [j.files.poster, ...(j.files.modern_stills || [])].filter(Boolean);
+                   $('poster').innerHTML = stills.length ? `<p class="muted">Ключевые кадры, перерисованные Muse Image по концепту (пост-обработка, не кадры движка):</p>` +
+                     stills.map(u => `<img src="${u}" alt="кадр" style="max-width:32%;margin-right:1%">`).join('') : '';
                  } }
 }
 </script>

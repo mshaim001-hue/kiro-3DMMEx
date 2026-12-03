@@ -143,7 +143,7 @@ def test_overlay_passes_actor_and_wall_envs_and_requires_both_markers(tmp_path):
         seen["env"] = env
         Path(env["SECONDTAKE_BUILD"]).write_bytes(b"CUSTOM")
         class R:
-            returncode = 0; stdout = ""; stderr = "secondtake: wall picture applied from x\nsecondtake: actor texture applied from y"
+            returncode = 0; stdout = ""; stderr = "secondtake: wall picture applied from x\nsecondtake: actor texture applied from " + str(env["SECONDTAKE_ACTOR_BMP"]) + " (" + env["SECONDTAKE_ACTOR_SHAPE"] + ")"
         return R()
     info = overlay.build(exe, tmp_path / "job", tmp_path / "w.bmp", run=run, actor_bmp=tmp_path / "a.bmp")
     assert info["wall"] and info["actor"]
@@ -158,3 +158,74 @@ def test_overlay_passes_actor_and_wall_envs_and_requires_both_markers(tmp_path):
         overlay.build(exe, tmp_path / "job2", None, run=run_no_actor, actor_bmp=tmp_path / "a.bmp")
     with pytest.raises(RuntimeError):
         overlay.build(exe, tmp_path / "job3", None, run=run)
+
+
+def smooth_gradient(w, h):
+    return bytes(v for y in range(h) for x in range(w) for v in (60 + x * 120 // w, 90 + x * 100 // w, 150))
+
+
+def block_mean_error(raw, img, pal, w, h):
+    """Mean colour error over 4x4 blocks: what the eye sees after averaging neighbouring pixels."""
+    tot = 0.0
+    for by in range(0, h, 4):
+        for bx in range(0, w, 4):
+            tgt, got = [0.0] * 3, [0.0] * 3
+            for y in range(by, by + 4):
+                for x in range(bx, bx + 4):
+                    i = (y * w + x) * 3
+                    for c in range(3):
+                        tgt[c] += raw[i + c]; got[c] += pal.rgb[img.px[y][x]][c]
+            tot += sum(abs(a - b) / 16 for a, b in zip(tgt, got))
+    return tot / ((w // 4) * (h // 4) * 3)
+
+
+def test_ordered_dither_reduces_banding_error_and_stays_off_index_zero():
+    w, h = 64, 32
+    raw = smooth_gradient(w, h)
+    flat = art.quantize_rgb(raw, w, h, PAL)
+    dith = art.quantize_rgb(raw, w, h, PAL, dither=28.0)
+    assert all(0 not in r for r in dith.px)
+    assert block_mean_error(raw, dith, PAL, w, h) < block_mean_error(raw, flat, PAL, w, h)
+    assert len({v for r in dith.px for v in r}) > len({v for r in flat.px for v in r})  # more distinct indices = smoother
+
+
+def test_dither_does_not_shift_the_average_colour_of_a_flat_area():
+    raw = bytes(PAL.rgb[100]) * 64
+    img = art.quantize_rgb(raw, 8, 8, PAL, dither=28.0)
+    assert block_mean_error(raw, img, PAL, 8, 8) < 12
+
+
+def character_on_white(w, h):
+    """White background, a red disc with a white eye inside (same colour as the background but enclosed)."""
+    out = bytearray()
+    for y in range(h):
+        for x in range(w):
+            d = (x - w / 2) ** 2 + (y - h / 2) ** 2
+            out += bytes((255, 255, 255) if d > (w * 0.35) ** 2 or d < (w * 0.06) ** 2 else (200, 30, 30))
+    return bytes(out)
+
+
+def test_cutout_removes_the_outer_background_but_keeps_enclosed_same_colour_parts():
+    w = h = 64
+    img = art.cutout_rgb(character_on_white(w, h), w, h, PAL)
+    assert img.px[0][0] == 0 and img.px[h - 1][w - 1] == 0 and img.px[0][w // 2] == 0   # corners and edges transparent
+    assert img.px[h // 2][w // 2] != 0                                                   # the eye is kept (not connected to the border)
+    assert img.px[h // 2][int(w * 0.25)] != 0                                            # the body
+    opaque = sum(1 for r in img.px for v in r if v != 0) / (w * h)
+    assert 0.2 < opaque < 0.5
+
+
+def test_cutout_bmp_rejects_an_implausible_cutout(tmp_path, monkeypatch):
+    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=256, h=256, runner=None: bytes((255, 255, 255)) * (w * h))
+    with pytest.raises(RuntimeError, match="вырез"):
+        assets.make_actor_cutout_bmp(tmp_path / "a.png", tmp_path / "o.bmp", pal=PAL)   # nothing but background
+    monkeypatch.setattr(assets, "decode_rgb", lambda src, w=256, h=256, runner=None: character_on_white(w, h))
+    dst = assets.make_actor_cutout_bmp(tmp_path / "a.png", tmp_path / "o.bmp", pal=PAL)
+    img = art.read_bmp(dst)
+    assert (img.w, img.h) == (256, 256) and img.px[0][0] == 0
+
+
+def test_prompts_follow_the_decided_wording():
+    bg, ac = assets.prompts({"actor": "заяц", "object": "дерево"}, "Заяц уходит за дерево")
+    assert "no small noise" in bg and "centre" in bg and "дерево" in bg and "16:9" in bg
+    assert "One single character" in ac and "white background" in ac and "no text" in ac and "заяц" in ac

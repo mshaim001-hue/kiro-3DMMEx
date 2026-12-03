@@ -83,3 +83,37 @@ def run(labels: dict, script: str, outdir: Path, urlopen=None, runner=subprocess
     else:
         res["status"] = "unavailable"
     return res
+
+
+# ---- wall picture for the engine (stage 2b): concept_bg -> 544x306 -> engine palette indices -> 8-bit BMP -------------
+def palette_path() -> Path:
+    return Path(os.environ.get("SECONDTAKE_PALETTE") or Path(__file__).parent / "data" / "engine.palette")
+
+
+def decode_rgb(src: Path, w: int = BG_SIZE[0], h: int = BG_SIZE[1], runner=subprocess.run) -> bytes:
+    """Decode any image to w*h RGB24 with ffmpeg: scale to cover, centre-crop (16:9 art -> 544x306)."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        raise RuntimeError("ffmpeg не найден")
+    r = runner([exe, "-loglevel", "error", "-i", str(src), "-vf",
+                f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}",
+                "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60)
+    if r.returncode != 0 or len(r.stdout) != w * h * 3:
+        raise RuntimeError("не удалось подготовить картинку фона 544x306")
+    return r.stdout
+
+
+def make_bkgd_bmp(src: Path, dst: Path, pal=None, runner=subprocess.run) -> Path:
+    from secondtake import art
+    pal = pal or art.Palette.load(palette_path())
+    img = art.quantize_rgb(decode_rgb(src, runner=runner), *BG_SIZE, pal)
+    img.save_bmp(dst, pal)
+    return dst
+
+
+def final_status(res: dict, bg_in_engine: bool) -> str:
+    """in_engine: all pictures are in the engine (not reachable yet: the actor stays a concept picture);
+    partial: wall in the engine, actor degraded; degraded: pictures beside the take only; skipped: none."""
+    if not res.get("files"):
+        return "skipped"
+    return "partial" if bg_in_engine else "degraded"

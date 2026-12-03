@@ -132,3 +132,53 @@ def test_remapped_labels_reach_the_job_and_assets_are_degraded(srv, monkeypatch)
     assert [(u["said"], u["slot"]) for u in j["understood"]] == [("заяц", "куб"), ("дерево", "колонна")]
     assert j["assets"]["status"] == "degraded" and "paths" not in j["assets"]
     assert urllib.request.urlopen(base + j["files"]["concept_bg"]).read() == b"IMG"
+def _wall_setup(server, monkeypatch, tmp_path, build_ok):
+    real = server.real_parse
+    fake = lambda prompt: {"supported": True, "unsupported_reason": None,
+                           "beats": [{"actor": "заяц", "behind": "дерево", "pause_s": 2.25}]}
+    monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real("за деревом 2,25", cfg, llm=fake))
+    pal = tmp_path / "pal"; pal.write_text("\n".join("1 2 3" for _ in range(256)))
+    monkeypatch.setattr(server.assets, "palette_path", lambda: pal)
+    monkeypatch.setattr(server.assets, "wanted", lambda labels: True)
+
+    def fake_assets(labels, script, outdir, **kw):
+        outdir.mkdir(parents=True, exist_ok=True); (outdir / "concept-bg.webp").write_bytes(b"IMG")
+        return {"status": "degraded", "files": {"concept_bg": "concept-bg.webp"},
+                "paths": {"concept_bg": str(outdir / "concept-bg.webp")}, "labels": labels, "notes": []}
+    monkeypatch.setattr(server.assets, "run", fake_assets)
+    monkeypatch.setattr(server.assets, "make_bkgd_bmp", lambda src, dst, **kw: (dst.write_bytes(b"BM"), dst)[1])
+    used = {}
+
+    def fake_build(exe, job_dir, bmp, **kw):
+        if not build_ok:
+            raise RuntimeError("engine said no")
+        root = job_dir / "engine"; root.mkdir(parents=True, exist_ok=True)
+        (root / "secondtake.3cn").write_bytes(b"CUSTOM-3CN")
+        used["built"] = True
+        return {"exe": root / "3dmovie", "content": root / "secondtake.3cn", "root": root}
+    monkeypatch.setattr(server.overlay, "build", fake_build)
+    return used
+
+
+def test_wall_in_engine_gives_partial_status_and_custom_content_in_zip(srv, monkeypatch, tmp_path):
+    server, base, src = srv
+    used = _wall_setup(server, monkeypatch, tmp_path, True)
+    code, b = post(base, "заяц уходит за дерево")
+    j = wait(base, b["id"])
+    assert j["status"] == "готово" and used["built"]
+    assert j["assets"]["status"] == "partial" and j["assets"]["wall_in_engine"] is True
+    assert any("в движке" in n for n in j["assets"]["notes"])
+    zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
+    assert zf.read("second-take/secondtake.3cn") == b"CUSTOM-3CN"
+    assert not (server.WORK / "jobs" / b["id"] / "engine").exists()  # overlay removed after the render
+
+
+def test_wall_failure_falls_back_to_flat_wall_and_still_renders(srv, monkeypatch, tmp_path):
+    server, base, src = srv
+    _wall_setup(server, monkeypatch, tmp_path, False)
+    code, b = post(base, "заяц уходит за дерево")
+    j = wait(base, b["id"])
+    assert j["status"] == "готово" and j["assets"]["status"] == "degraded" and j["assets"]["wall_in_engine"] is False
+    assert any("процедурный" in n for n in j["assets"]["notes"])
+    zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
+    assert zf.read("second-take/secondtake.3cn") == b"CONTENT"  # the reference content

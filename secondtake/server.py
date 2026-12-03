@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import threading
@@ -30,7 +31,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from secondtake import assets, nlu, post
+from secondtake import assets, nlu, overlay, post
 from secondtake.plan import EditError, plan_script, supported_examples
 from secondtake.scene import load
 
@@ -42,6 +43,7 @@ CONTENT = Path(os.environ["SECONDTAKE_CONTENT"]).resolve() if os.environ.get("SE
 SCENE_ID = os.environ.get("SECONDTAKE_SCENE", "own_column")
 WORK = Path(os.environ.get("SECONDTAKE_WORK", "st-work")).resolve()
 TIMEOUT = int(os.environ.get("SECONDTAKE_TIMEOUT", "300"))
+ASSET_WAIT = 75  # seconds to wait for concept art before falling back to the flat wall
 STARTED = time.time()
 
 MANIFEST, CFG = load(SCENE_ID)
@@ -55,9 +57,9 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def _render(ops: list[str], outdir: Path, job: dict | None = None) -> dict:
+def _render(ops: list[str], outdir: Path, job: dict | None = None, exe: str | None = None) -> dict:
     """Run the engine in its own process group. ops == [] renders the source unchanged."""
-    cmd = [str(ROOT / "scripts/secondtake-take.sh"), EXE, str(SOURCE), ";".join(ops), str(outdir)]
+    cmd = [str(ROOT / "scripts/secondtake-take.sh"), str(exe or EXE), str(SOURCE), ";".join(ops), str(outdir)]
     t0 = time.time()
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
                          env={**os.environ, "SECONDTAKE_TRACK": "0:0"})
@@ -108,7 +110,7 @@ def _zip(outdir: Path, job: dict) -> Path:
     z = outdir / "second-take.zip"
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(outdir / "take.3mm", "second-take/take.3mm")
-        zf.write(CONTENT, "second-take/secondtake.3cn")
+        zf.write(outdir / "secondtake.3cn" if (outdir / "secondtake.3cn").exists() else CONTENT, "second-take/secondtake.3cn")
         for extra in (outdir / post.OUT_MP4, *outdir.glob(post.OUT_POSTER + ".*"), *outdir.glob("concept-*")):
             if extra.exists():
                 zf.write(extra, f"second-take/{extra.name}")
@@ -144,16 +146,39 @@ def _job(jid: str):
         box = {}
         athread = threading.Thread(target=lambda: box.update(r=assets.run(labels, job["command"], WORK / "jobs" / jid)), daemon=True)
         athread.start()  # concept art (Muse Image) runs in parallel with the engine; never stops the take
-        job["stage"] = "движок: правка маршрута"
         before = _sha(SOURCE)
         outdir = WORK / "jobs" / jid
-        job["render"] = _render(rep.ops, outdir, job)
+        outdir.mkdir(parents=True, exist_ok=True)
+        # Wall picture: when concept art is expected, wait for it, quantize to the engine palette and build a job-private
+        # engine overlay whose secondtake.3cn has that wall (column, z-buffer and camera unchanged). Any failure: flat wall.
+        ov = None
+        if assets.wanted(labels):
+            job["stage"] = "фон из Muse Image"
+            athread.join(ASSET_WAIT)
+            res = box.get("r")
+            if res and res["paths"].get("concept_bg") and assets.palette_path().exists():
+                try:
+                    bmp = assets.make_bkgd_bmp(Path(res["paths"]["concept_bg"]), outdir / "bkgd.bmp")
+                    ov = overlay.build(Path(EXE), outdir, bmp)
+                    shutil.copy2(ov["content"], outdir / "secondtake.3cn")  # the ZIP gets the same content
+                except Exception as e:
+                    ov = None
+                    res["notes"].append(f"фон в движке не получился, остался процедурный: {e}")
+        job["stage"] = "движок: правка маршрута"
+        try:
+            job["render"] = _render(rep.ops, outdir, job, exe=ov["exe"] if ov else None)
+        finally:
+            overlay.cleanup(ov)
         job["source_unchanged"] = _sha(SOURCE) == before
         job["track"] = _track(outdir)
         job["stage"] = "современный вид (ffmpeg, Muse Image)"
-        athread.join(90)
-        job["assets"] = box.get("r") or {"status": "unavailable", "files": {}, "paths": {}, "labels": labels,
+        athread.join(ASSET_WAIT)
+        job["assets"] = box.get("r") or {"status": "skipped", "files": {}, "paths": {}, "labels": labels,
                                            "notes": ["картинки не успели"]}
+        job["assets"]["status"] = assets.final_status(job["assets"], ov is not None)
+        job["assets"]["wall_in_engine"] = ov is not None
+        if ov is not None:
+            job["assets"]["notes"].append("фон из Muse Image в движке (палитра движка); актёр остаётся концептом")
         job["modern"] = post.run(outdir / "take.mp4", outdir, assets=job["assets"])  # never raises; raw take stays primary
         _zip(outdir, job)
         job["files"] = {"mp4": f"/files/jobs/{jid}/take.mp4", "zip": f"/files/jobs/{jid}/second-take.zip"}

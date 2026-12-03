@@ -76,6 +76,27 @@ class Image8:
         Path(path).write_bytes(hdr + info + pal_bytes + data)
 
 
+def quantize_rgb(raw: bytes, w: int, h: int, pal: Palette, bits: int = 5) -> Image8:
+    """RGB24 bytes (w*h*3, top row first) -> palette indices, never index 0. Colours are first bucketed to `bits` bits per
+    channel so that photo-like input needs only a few thousand nearest-colour searches instead of one per pixel."""
+    if len(raw) != w * h * 3:
+        raise ValueError(f"expected {w * h * 3} bytes of RGB24, got {len(raw)}")
+    shift = 8 - bits
+    half = (1 << shift) >> 1
+    cache: dict[int, int] = {}
+    img = Image8(w, h, 1)
+    for y in range(h):
+        row, base = img.px[y], y * w * 3
+        for x in range(w):
+            i = base + x * 3
+            key = ((raw[i] >> shift) << (2 * bits)) | ((raw[i + 1] >> shift) << bits) | (raw[i + 2] >> shift)
+            idx = cache.get(key)
+            if idx is None:
+                r, g, b = ((key >> (2 * bits)) << shift) + half, (((key >> bits) & ((1 << bits) - 1)) << shift) + half, \
+                    ((key & ((1 << bits) - 1)) << shift) + half
+                idx = cache[key] = pal.nearest((min(r, 255), min(g, 255), min(b, 255)))
+            row[x] = idx
+    return img
 def read_bmp(path: str | Path) -> Image8:
     """Read a top-down or bottom-up 8-bit uncompressed BMP written by save_bmp (indices only)."""
     b = Path(path).read_bytes()

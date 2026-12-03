@@ -4,7 +4,11 @@
 
    SECONDTAKE_BUILD=<file.3cn>       write background + template content file, then quit
    SECONDTAKE_NEW=<spec>             create a movie (see _FNewMovie) and save it to SECONDTAKE_OUT
-   SECONDTAKE_DUMP_BKGD=<file>       dump CAM + raw ZBMP of the current camera of scene 0 */
+   SECONDTAKE_DUMP_BKGD=<file>       dump CAM + raw ZBMP of the current camera of scene 0
+   SECONDTAKE_BKGD_BMP=<file.bmp>    with SECONDTAKE_BUILD: paint the wall pixels (not the column) from this 8-bit
+                                     uncompressed 544x306 BMP whose pixels are indices of the engine palette
+                                     (secondtake/art.py writes it). The column, its z-buffer and the camera are unchanged.
+                                     A bad file fails the build; the caller then falls back to the flat wall. */
 #include "studio.h"
 #include "secondtake.h"
 #include <cmath>
@@ -98,6 +102,38 @@ static int32_t _IclrNearest(int32_t r, int32_t g, int32_t b)
     return iBest;
 }
 
+// Reads an 8-bit uncompressed BMP of exactly dxp x dyp into prgbOut (top row first). Index 0 is transparent in masked
+// bitmaps, so it is replaced by bFallback.
+static bool _FLoadWallBmp(const char *psz, int32_t dxp, int32_t dyp, uint8_t bFallback, uint8_t *prgbOut)
+{
+    FILE *pf = fopen(psz, "rb");
+    if (pf == nullptr)
+        return false;
+    fseek(pf, 0, SEEK_END);
+    long cb = ftell(pf);
+    fseek(pf, 0, SEEK_SET);
+    uint8_t *pb = (cb > 54 && cb < (64 << 20)) ? (uint8_t *)malloc((size_t)cb) : nullptr;
+    bool fOk = pb != nullptr && fread(pb, 1, (size_t)cb, pf) == (size_t)cb;
+    fclose(pf);
+    if (fOk)
+    {
+        auto u32 = [&](int o) { return (uint32_t)pb[o] | ((uint32_t)pb[o + 1] << 8) | ((uint32_t)pb[o + 2] << 16) | ((uint32_t)pb[o + 3] << 24); };
+        int32_t w = (int32_t)u32(18), h = (int32_t)u32(22);
+        int32_t ah = h < 0 ? -h : h;
+        uint32_t off = u32(10);
+        int32_t cbRow = (w + 3) & ~3;
+        fOk = pb[0] == 'B' && pb[1] == 'M' && (pb[28] | (pb[29] << 8)) == 8 && u32(30) == 0 && w == dxp && ah == dyp &&
+              (int64_t)off + (int64_t)cbRow * ah <= cb;
+        for (int32_t y = 0; fOk && y < dyp; y++)
+        {
+            const uint8_t *pbRow = pb + off + (int64_t)cbRow * (h < 0 ? y : dyp - 1 - y);
+            for (int32_t x = 0; x < dxp; x++)
+                prgbOut[y * dxp + x] = pbRow[x] == 0 ? bFallback : pbRow[x];
+        }
+    }
+    free(pb);
+    return fOk;
+}
 static bool _FAddGl(PCFL pcfl, PGL pgl, CTG ctg, CNO *pcno)
 {
     BLCK blck;
@@ -194,6 +230,18 @@ static bool _FBuildBkgd(PCFL pcfl, int32_t cnoBkgd, int32_t lwZMode, const char 
     if (pzbmp == pvNil)
         return false;
     int32_t cColumn = 0;
+    uint8_t *prgbWall = pvNil;
+    const char *pszWallBmp = getenv("SECONDTAKE_BKGD_BMP");
+    if (pszWallBmp != nullptr)
+    {
+        if (!FAllocPv((void **)&prgbWall, s.dxp * s.dyp, fmemClear, mprNormal) ||
+            !_FLoadWallBmp(pszWallBmp, s.dxp, s.dyp, bWall, prgbWall))
+        {
+            fprintf(stderr, "secondtake: SECONDTAKE_BKGD_BMP unusable (need 8-bit uncompressed %dx%d BMP)\n", (int)s.dxp,
+                    (int)s.dyp);
+            return false;
+        }
+    }
     for (int32_t yp = 0; yp < s.dyp; yp++)
         for (int32_t xp = 0; xp < s.dxp; xp++)
         {
@@ -207,10 +255,15 @@ static bool _FBuildBkgd(PCFL pcfl, int32_t cnoBkgd, int32_t lwZMode, const char 
             }
             else
             {
-                prgb[yp * cbRow + xp] = bWall;
+                prgb[yp * cbRow + xp] = prgbWall != pvNil ? prgbWall[yp * s.dxp + xp] : bWall;
                 *pz = 0xFFFF;
             }
         }
+    if (prgbWall != pvNil)
+    {
+        FreePpv((void **)&prgbWall);
+        fprintf(stderr, "secondtake: wall picture applied from %s\n", pszWallBmp);
+    }
     RC rc(0, 0, s.dxp, s.dyp);
     PMBMP pmbmp = MBMP::PmbmpNew(prgb, cbRow, s.dyp, &rc, 0, 0, 0, fmbmpNil, 0);
     FreePpv((void **)&prgb);

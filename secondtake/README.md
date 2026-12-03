@@ -57,10 +57,13 @@ parallel with the render (`job.files.concept_bg`, `concept_actor`, `job.assets.s
 see `.kiro/decisions/005` item 16) and they anchor the poster.
 The background picture also goes **into the engine**: it is scaled to 544x306, mapped to the engine palette (`data/engine.palette`) and
 painted onto the wall of a job-private `secondtake.3cn` (the column, its depth map and the camera are unchanged, so the cube still
-goes behind it). The actor picture is also put **into the engine**: it becomes the texture of the cube (same size and motion) via `SECONDTAKE_ACTOR_BMP`.
+goes behind it). The actor picture is also put **into the engine**: its plain background is cut away and the character stands in the scene as a flat sprite facing the camera (`SECONDTAKE_ACTOR_SHAPE=billboard`, palette index 0 = transparent; the column still hides it). If the cut-out fails, the picture becomes the texture of the cube (`SECONDTAKE_ACTOR_BMP`), then the flat content.
 `assets.status`: `in_engine` = wall and actor both in the engine; `partial` = only one of them; `degraded` = pictures only beside
 the take; `skipped` = none. On any error the flat procedural wall is used. This needs an image built from this branch (engine change). `SECONDTAKE_ASSETS=0` turns that off, `=always` makes them for any script.
 At most 3 Image requests per take (2 concept + 1 poster, about $0.03).
+
+Modern view: the retro MP4 is what the engine drew. The «Современный» player and the three stills are post-processing (ffmpeg grade of the whole take
+plus three key frames redrawn by Muse Image from the concept art); they are not engine frames and the page says so.
 
 ## Public demo through a tunnel (Mac)
 See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.7.0`;

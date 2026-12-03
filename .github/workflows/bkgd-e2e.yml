@@ -1,0 +1,96 @@
+name: bkgd-e2e
+# Muse wall picture in the engine (no Meta API, no secrets): engine palette dump -> synthetic 16:9 picture -> quantize ->
+# job-private engine overlay with a rebuilt secondtake.3cn -> same take with flat and picture wall.
+# Checks: foreground (column, cube) pixels identical, wall pixels changed, motion matches predict(), reference content untouched.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/script-muse-pipeline]
+    paths: ['.github/workflows/bkgd-e2e.yml', 'scripts/wall-check.py', 'src/studio/secondtake_content.cpp', 'secondtake/overlay.py',
+            'secondtake/art.py', 'secondtake/assets.py', 'secondtake/data/engine.palette']
+jobs:
+  wall:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SECONDTAKE_FONT_FALLBACK: "1"
+      SECONDTAKE_HEADLESS: "1"   # as in the Docker image
+      HOME: /tmp
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
+            libfontconfig-dev zenity xvfb ffmpeg fonts-dejavu-core
+          fc-cache -f; mkdir -p /tmp/.config
+          pip install -q pytest hypothesis
+      - name: Unit tests (offline)
+        run: python3 -m pytest -q secondtake/tests
+      - name: Build sdl-debug
+        run: |
+          cmake --preset sdl-debug
+          cmake --build build/sdl-debug --target install
+      - name: Own content, source movie, engine palette dump
+        run: |
+          EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS"; mkdir -p "$CDIR" out
+          BOOT=/tmp/secondtake-boot-does-not-exist.3mm
+          SECONDTAKE_BUILD="$CDIR/secondtake.3cn" timeout 120 xvfb-run -a "$EXE" -A "$BOOT" 2>&1 | grep -E "secondtake|Assert"
+          SECONDTAKE_NEW="$(python3 -c 'import json;print(json.load(open("secondtake/scenes/own_column.json"))["movie_spec"])')" \
+            SECONDTAKE_OUT="$PWD/out/front.3mm" timeout 120 xvfb-run -a "$EXE" -A "$BOOT" 2>&1 | grep -E "secondtake|Assert"
+          SECONDTAKE_DUMP_PALETTE="$PWD/out/engine.palette" timeout 120 xvfb-run -a "$EXE" -A "$BOOT" 2>&1 | grep -E "secondtake|Assert" || true
+          wc -l out/engine.palette; sha256sum out/engine.palette "$CDIR/secondtake.3cn" out/front.3mm | tee out/before.sha
+          echo "=== engine.palette (r g b)"; cat out/engine.palette
+      - name: Committed palette equals the engine dump
+        if: hashFiles('secondtake/data/engine.palette') != ''
+        run: diff -q out/engine.palette secondtake/data/engine.palette && echo "committed palette == engine dump"
+      - name: Picture -> engine palette -> job overlay with the new wall
+        run: |
+          # a colourful 16:9 test picture stands in for concept_bg
+          ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=1792x1024:rate=1" -frames:v 1 out/concept-bg.png
+          python3 - <<'PY'
+          import time
+          from pathlib import Path
+          from secondtake import art, assets, overlay
+          pal = art.Palette.load("out/engine.palette")
+          t = time.time()
+          bmp = assets.make_bkgd_bmp(Path("out/concept-bg.png"), Path("out/bkgd.bmp"), pal=pal)
+          print(f"quantize+bmp: {time.time() - t:.1f}s,", bmp.stat().st_size, "bytes")
+          t = time.time()
+          info = overlay.build(Path("dist/sdl-debug/3dmovie").resolve(), Path("out/job").resolve(), bmp.resolve())
+          print(f"overlay build: {time.time() - t:.1f}s", info["content"].stat().st_size, "bytes content")
+          Path("out/overlay.txt").write_text(f"{info['exe']}\n")
+          PY
+      - name: Same take, flat wall vs picture wall
+        run: |
+          OPS="wait:0:0:7:6;move:0:0:31:-1:0:0:-4"; export SECONDTAKE_TRACK=0:0
+          OVEXE="$(cat out/overlay.txt)"
+          scripts/secondtake-take.sh dist/sdl-debug/3dmovie out/front.3mm "" out/t-orig | tail -2
+          scripts/secondtake-take.sh dist/sdl-debug/3dmovie out/front.3mm "$OPS" out/t-flat | tail -3
+          scripts/secondtake-take.sh "$OVEXE" out/front.3mm "$OPS" out/t-wall | tail -3
+          echo "--- foreground identical, wall changed (frames: start, paused, behind the column)"
+          python3 scripts/wall-check.py out/t-flat/frames out/t-wall/frames 1 10 30 40
+          echo "--- motion/occlusion events of the picture-wall take vs predict()"
+          python3 scripts/chain-check.py out/t-orig/events.txt out/t-wall/events.txt "$OPS"
+          echo "--- reference content and source untouched"
+          sha256sum -c out/before.sha
+      - name: Modern post on the picture-wall take (ffmpeg only)
+        run: |
+          env -u MODEL_API_KEY python3 -c "
+          from pathlib import Path; from secondtake import post
+          r = post.run(Path('out/t-wall/take.mp4'), Path('out/t-wall')); print(r); assert r['status']=='ffmpeg only'"
+          for t in flat wall; do ffmpeg -loglevel error -y -i out/t-$t/frames/cel0000.dib out/frame1-$t.png; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bkgd-e2e
+          retention-days: 14
+          path: |
+            out/engine.palette
+            out/bkgd.bmp
+            out/concept-bg.png
+            out/frame1-*.png
+            out/t-wall/take.mp4
+            out/t-wall/take-modern.mp4
+            out/t-flat/take.mp4

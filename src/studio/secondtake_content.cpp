@@ -13,7 +13,7 @@
                                      an 8-bit uncompressed BMP (side a power of two, palette = engine palette; secondtake/art.py
                                      writes it) mapped on every face of the same cube (24 vertices with UVs, same size and
                                      position, so motion and occlusion are unchanged). A bad file fails the build.
-   SECONDTAKE_ACTOR_SHAPE=billboard  with SECONDTAKE_ACTOR_BMP: instead of the cube, a flat sprite facing the camera (3 x 3
+   SECONDTAKE_ACTOR_SHAPE=billboard  with SECONDTAKE_ACTOR_BMP: instead of the cube, a flat sprite facing the camera (4 x 4
                                      world units, bottom centre on the route point). Palette index 0 of the BMP is transparent,
                                      so a cut-out character shows as its own silhouette. The z-buffer still hides it behind
                                      the column. Default (unset or "cube"): the textured cube above. */
@@ -503,7 +503,7 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     ReleasePpo(&pmtrl);
     // BMDL chid 0
-    PMODL pmodl = fBillboard ? _PmodlSprite(3.0, 3.0) : pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
+    PMODL pmodl = fBillboard ? _PmodlSprite(4.0, 4.0) : pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
     if (pmodl == pvNil)
         return false;
     // MODL::FWrite copies in-memory br_face (pointer-sized material field) while MODL::_FInit reads

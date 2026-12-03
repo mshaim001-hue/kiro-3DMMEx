@@ -57,7 +57,8 @@ parallel with the render (`job.files.concept_bg`, `concept_actor`, `job.assets.s
 see `.kiro/decisions/005` item 16) and they anchor the poster.
 The background picture also goes **into the engine**: it is scaled to 544x306, mapped to the engine palette (`data/engine.palette`) and
 painted onto the wall of a job-private `secondtake.3cn` (the column, its depth map and the camera are unchanged, so the cube still
-goes behind it). `assets.status`: `partial` = wall in the engine, actor still a concept picture; `degraded` = pictures only beside
+goes behind it). The actor picture is also put **into the engine**: it becomes the texture of the cube (same size and motion) via `SECONDTAKE_ACTOR_BMP`.
+`assets.status`: `in_engine` = wall and actor both in the engine; `partial` = only one of them; `degraded` = pictures only beside
 the take; `skipped` = none. On any error the flat procedural wall is used. This needs an image built from this branch (engine change). `SECONDTAKE_ASSETS=0` turns that off, `=always` makes them for any script.
 At most 3 Image requests per take (2 concept + 1 poster, about $0.03).
 

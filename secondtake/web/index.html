@@ -93,13 +93,15 @@ function show(j) {
      (j.error.examples.length ? `<br>Можно, например:<ul>${j.error.examples.map(e => '<li>' + esc(e) + '</li>').join('')}</ul>` : '') + '</div>';
   if (j.render) h += `<p class="muted">Рендер: ${j.render.frames} кадров за ${j.render.seconds} с · исходник не изменён: ${j.source_unchanged ? 'да' : 'НЕТ'}</p>`;
   if (j.understood && j.understood.length) h = `<div class="muted"><b>Как поняли:</b><ul>` + j.understood.map(u =>
-      `<li>${esc(u.said)} → ${esc(u.slot)} <span class="muted">(${u.kind === 'actor' ? 'актёр' : 'объект'} сцены${u.remapped ? ', подставлено вместо вашего названия' : ''})</span></li>`).join('') + `</ul></div>` + h;
+      `<li>${esc(u.said)} → ${esc(u.slot)} <span class="muted">(${u.kind === 'actor' ? 'актёр' : 'объект'} сцены${u.remapped ? ', подставлено вместо вашего названия' : ''})</span></li>`).join('') +
+      (j.assets && ['partial', 'in_engine'].includes(j.assets.status) ? `<li><b>Фон из Muse Image в движке</b> <span class="muted">(картинка приведена к палитре движка; колонна и глубина прежние${j.assets.status === 'partial' ? '; актёр остался концептом' : ''})</span></li>` : '') +
+      `</ul></div>` + h;
   $('result').innerHTML = h;
   $('modernbox').hidden = !(j.files && j.files.modern_mp4);
   $('concept').innerHTML = '';
   if (j.assets && j.files && (j.files.concept_bg || j.files.concept_actor)) {
     $('modernbox').hidden = false;
-    $('concept').innerHTML = `<p class="muted">Концепт (Muse Image, assets: ${esc(j.assets.status)}): картинки лежат рядом с дублем, в движок не вставлены.</p>` +
+    $('concept').innerHTML = `<p class="muted">Концепт (Muse Image, assets: ${esc(j.assets.status)}): ${({partial: 'фон уже в движке (виден в обоих плеерах), актёр только концепт', in_engine: 'в движке', degraded: 'картинки лежат рядом с дублем, в движок не вставлены'})[j.assets.status] || ''}.</p>` +
       ['concept_bg', 'concept_actor'].filter(k => j.files[k]).map(k => `<img src="${j.files[k]}" alt="${k}" style="max-width:48%;margin-right:1%">`).join('');
   }
   if (j.modern) $('mstatus').textContent = 'modern: ' + j.modern.status + (j.modern.notes.length ? ' · ' + j.modern.notes.map(esc).join('; ') : '');

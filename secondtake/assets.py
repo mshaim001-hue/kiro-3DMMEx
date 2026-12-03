@@ -1,6 +1,8 @@
-"""T9 (stage 2): concept art from the script via Muse Image. NOT inserted into the engine.
+"""T9 (stage 2): concept art from the script via Muse Image. The wall picture goes into the engine (server.py: palette ->
+SECONDTAKE_BKGD_BMP -> overlay); the actor picture stays a concept image.
 
-Status is always "degraded" when images exist: the 3D scene content (secondtake.3cn) is built by C++ with a flat
+Status "degraded" = pictures only beside the take (wall not built into the engine, see final_status). Why the actor is not
+inserted and why the wall needed an engine change: the 3D scene content (secondtake.3cn) is built by C++ with a flat
 background and a depth map that makes the column occlude the cube; a generated picture has no matching depth map, so
 using it as the engine background would break `occlusion_verified`. Also the engine palette (3dmovie.chk) is only available
 inside the engine, and the headless palette is task T27 (not touched). So the images stay beside the take
@@ -79,7 +81,7 @@ def run(labels: dict, script: str, outdir: Path, urlopen=None, runner=subprocess
             pass
     if res["files"]:
         res["status"] = "degraded"
-        res["notes"].append("картинки только рядом с дублем (не в движке): см. decision 005, п. 16")
+        res["notes"].append("концепт-картинки сохранены рядом с дублем (decision 005, п. 16 и 18)")
     else:
         res["status"] = "unavailable"
     return res

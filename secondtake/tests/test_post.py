@@ -180,6 +180,9 @@ def test_composite_command_and_fallback_to_plain_modern(tmp_path, monkeypatch):
     assert res["how"] == "composite" and (tmp_path / "take-modern.mp4").read_bytes() == b"COMPOSITE"
     graph = seen[0][seen[0].index("-filter_complex") + 1]
     assert "maskedmerge" in graph and "gblur" in graph and "format=gbrp" in graph and "2176" in graph
+    cmd = seen[0]
+    k = [j for j, c in enumerate(cmd) if c.endswith("cel%04d.dib")][0]
+    assert cmd[k - 1] == "-i" and cmd[k - 5:k - 1] == ["-f", "image2", "-c:v", "bmp"]   # .dib is not auto-detected
     assert not (tmp_path / "take-modern.mask.raw").exists()   # the mask file is removed
     # a failing composite falls back to the plain upscale and says so
     def run_bad(cmd, **kw):

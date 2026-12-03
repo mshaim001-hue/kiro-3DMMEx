@@ -89,7 +89,7 @@ def composite_modern(frames_dir: Path, wall_bmp: Path, clean_bg: Path, dst: Path
                  f"[bg][fg][m]maskedmerge,unsharp=5:5:0.5:5:5:0.0,eq=contrast=1.04:saturation=1.08,fps=30,format=yuv420p")
         tmp = dst.with_suffix(".part.mp4")
         cmd = [exe, "-loglevel", "error", "-y",
-               "-framerate", str(fps), "-i", str(Path(frames_dir) / "cel%04d.dib"),
+               "-framerate", str(fps), "-f", "image2", "-c:v", "bmp", "-i", str(Path(frames_dir) / "cel%04d.dib"),   # as secondtake-take.sh reads them
                "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{fw.w}x{fw.h}", "-framerate", str(fps), "-i", str(mask),
                "-loop", "1", "-framerate", str(fps), "-i", str(clean_bg),
                "-filter_complex", graph, "-frames:v", str(n * 30 // fps), "-an", "-c:v", "libx264", "-crf", "17",

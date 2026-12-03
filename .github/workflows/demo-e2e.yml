@@ -44,7 +44,10 @@ jobs:
       - name: Server and notes
         env:
           MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          SECONDTAKE_HEADLESS: "1"   # as in the Docker image (palette in secondtake/data/engine.palette is a headless dump)
+          HOME: /tmp
         run: |
+          mkdir -p /tmp/.config
           export SECONDTAKE_EXE="$PWD/dist/sdl-debug/3dmovie" SECONDTAKE_SOURCE="$PWD/out/front.3mm" SECONDTAKE_CONTENT="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS/secondtake.3cn" SECONDTAKE_FONT_FALLBACK=1 SECONDTAKE_WORK="$PWD/out/work" PORT=8080
           (python3 -m secondtake.server > out/server.log 2>&1 &)
           for i in $(seq 1 120); do curl -sf localhost:8080/api/scene >/dev/null && break; sleep 2; done

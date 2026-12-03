@@ -54,7 +54,11 @@ Names outside the scene catalogue are not refused: «заяц» takes the cube s
 slot (only occlusion-verified obstacles). The page shows «Как поняли» (`job.understood`). Only moves outside the vocabulary
 (jumps, camera, colour...) are refused. When names were remapped and a key is set, Muse Image makes two concept pictures in
 parallel with the render (`job.files.concept_bg`, `concept_actor`, `job.assets.status = degraded`: **not inserted into the engine**,
-see `.kiro/decisions/005` item 16) and they anchor the poster. `SECONDTAKE_ASSETS=0` turns that off, `=always` makes them for any script.
+see `.kiro/decisions/005` item 16) and they anchor the poster.
+The background picture also goes **into the engine**: it is scaled to 544x306, mapped to the engine palette (`data/engine.palette`) and
+painted onto the wall of a job-private `secondtake.3cn` (the column, its depth map and the camera are unchanged, so the cube still
+goes behind it). `assets.status`: `partial` = wall in the engine, actor still a concept picture; `degraded` = pictures only beside
+the take; `skipped` = none. On any error the flat procedural wall is used. This needs an image built from this branch (engine change). `SECONDTAKE_ASSETS=0` turns that off, `=always` makes them for any script.
 At most 3 Image requests per take (2 concept + 1 poster, about $0.03).
 
 ## Public demo through a tunnel (Mac)

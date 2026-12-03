@@ -19,6 +19,8 @@
 - [x] S1.6 CI chain-e2e: цепочки 2–3 битов на движке (run 46934224767), image-build с dummy-ключом (run 46932497927)
 - [x] Секрет Actions `MODEL_API_KEY` есть; `demo-e2e` с реальным ключом прошёл (см. decision 005, п. 12)
 - [x] T11b `recover.sh --quick-tunnel` (Quick Tunnel без домена и токена); на Mac не гонялось
+- [x] T9b Фон Muse Image в движке: палитра движка (`data/engine.palette`), квант, `SECONDTAKE_BKGD_BMP`, overlay на job, CI bkgd-e2e; актёр остаётся концептом (partial)
+- [ ] T9c Актёр: текстура/перекраска куба из concept_actor (нужны UV и правка C++)
 ## Позже
 - [x] T9 Muse Image (этап 2, degraded): concept_bg + concept_actor по сценарию и labels, параллельно рендеру; в движок не вставляются (decision 005, п. 16)
 - [x] T12 Soft remap актёра/объекта в слоты куб/колонна, label, блок «Как поняли» в UI

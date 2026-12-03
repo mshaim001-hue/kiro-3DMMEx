@@ -111,3 +111,10 @@ def test_overlay_failure_raises_and_cleans_up(tmp_path):
     with pytest.raises(RuntimeError, match="unusable"):
         overlay.build(exe, tmp_path / "job", tmp_path / "x.bmp", run=run)
     assert not (tmp_path / "job/engine").exists()
+
+
+def test_committed_engine_palette_is_usable():
+    pal = art.Palette.load(assets.palette_path())
+    assert len(pal.rgb) == 256 and pal.rgb[0] == (0, 0, 0)
+    img = art.quantize_rgb(rgb_gradient(32, 16), 32, 16, pal)
+    assert all(0 not in r for r in img.px)

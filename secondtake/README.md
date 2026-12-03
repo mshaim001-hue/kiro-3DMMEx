@@ -62,7 +62,7 @@ goes behind it). The actor picture is also put **into the engine**: its plain ba
 the take; `skipped` = none. On any error the flat procedural wall is used. This needs an image built from this branch (engine change). `SECONDTAKE_ASSETS=0` turns that off, `=always` makes them for any script.
 At most 3 Image requests per take (2 concept + 1 poster, about $0.03).
 
-Modern view: the retro MP4 is what the engine drew. The «Современный» player and the three stills are post-processing (ffmpeg grade of the whole take
+Modern view: when the wall picture is in the engine, `take-modern.mp4` is a composite: the clean picture the wall was made from (no 256-colour palette, no dither) is the backdrop, and what the engine drew in front of the wall (column, actor) is put over it at 4x smooth scale; motion and occlusion are the engine's. Otherwise it is a plain ffmpeg upscale. The retro MP4 is what the engine drew. The «Современный» player and the three stills are post-processing (ffmpeg grade of the whole take
 plus three key frames redrawn by Muse Image from the concept art); they are not engine frames and the page says so.
 
 ## Public demo through a tunnel (Mac)

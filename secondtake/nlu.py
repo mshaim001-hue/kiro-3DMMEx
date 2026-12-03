@@ -18,7 +18,8 @@ from secondtake.scene import canonical
 DEFAULT_API_BASE = "https://api.meta.ai/v1"
 REASONING_EFFORT = "low"  # "none" is rejected by Muse models (HTTP 400); see .kiro/decisions/005
 RETRY_CODES = (404, 429, 500, 502, 503, 504)
-RETRY_DELAY_S = 2.0
+RETRY_DELAYS_S = (2.0, 6.0)   # up to 3 attempts per model
+FALLBACK_MODELS = ["muse-spark-1.3"]  # only when MUSE_MODEL is not set; tried after the default answers 404
 MAX_TOKENS = 4096  # reasoning tokens count toward this limit
 _NUM = {"type": ["number", "null"]}
 _STR = {"type": ["string", "null"]}
@@ -112,21 +113,30 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
     key = api_key()
     if not key:
         raise MissingApiKey("не задан MODEL_API_KEY: укажите ключ Meta API в окружении (см. .env.example)")
-    body = json.dumps({"model": model_name(), "temperature": 0, "reasoning_effort": REASONING_EFFORT,
-                       "max_tokens": MAX_TOKENS, "response_format": RESPONSE_FORMAT,
-                       "messages": [{"role": "user", "content": prompt}]}).encode()
-    req = urllib.request.Request(f"{api_base()}/chat/completions", data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+    models = [model_name()]
+    if not os.environ.get("MUSE_MODEL"):
+        models += FALLBACK_MODELS      # the default may answer "model not found" for a while; same API, same key
     try:
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                data = json.loads(r.read())
-        except urllib.error.HTTPError as e:
-            if e.code not in RETRY_CODES:
-                raise
-            time.sleep(RETRY_DELAY_S)  # one retry: CI run 46935159512 got a one-off 404 for an existing model
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                data = json.loads(r.read())
+        for mi, model in enumerate(models):
+            body = json.dumps({"model": model, "temperature": 0, "reasoning_effort": REASONING_EFFORT,
+                               "max_tokens": MAX_TOKENS, "response_format": RESPONSE_FORMAT,
+                               "messages": [{"role": "user", "content": prompt}]}).encode()
+            req = urllib.request.Request(f"{api_base()}/chat/completions", data=body, method="POST",
+                                         headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+            try:
+                for delay in (*RETRY_DELAYS_S, None):
+                    try:
+                        with urllib.request.urlopen(req, timeout=timeout) as r:
+                            data = json.loads(r.read())
+                        break
+                    except urllib.error.HTTPError as e:
+                        if e.code not in RETRY_CODES or delay is None:
+                            raise
+                        time.sleep(delay)  # transient: CI runs 46935159512 and 47100826859 got "model not found" for an existing model
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 404 or mi == len(models) - 1:
+                    raise
     except urllib.error.HTTPError as e:
         raise ProviderError(f"Meta API: HTTP {e.code}" + {401: " (проверьте MODEL_API_KEY)", 403: " (проверьте MODEL_API_KEY)",
                                                    400: " (запрос отклонён: проверьте MUSE_MODEL и параметры)",

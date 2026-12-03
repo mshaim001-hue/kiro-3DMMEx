@@ -7,7 +7,7 @@ on:
   push:
     branches: [feat/script-muse-pipeline]
     paths: ['.github/workflows/bkgd-e2e.yml', 'scripts/wall-check.py', 'scripts/actor-check.py', 'scripts/billboard-check.py', 'src/studio/secondtake_content.cpp', 'secondtake/server.py', 'secondtake/overlay.py',
-            'secondtake/art.py', 'secondtake/post.py', 'secondtake/assets.py', 'secondtake/data/engine.palette']
+            'secondtake/art.py', 'secondtake/post.py', 'secondtake/assets.py', 'secondtake/assets.py', 'secondtake/data/engine.palette']
 jobs:
   wall:
     runs-on: ubuntu-latest
@@ -114,6 +114,30 @@ jobs:
           r = post.run(Path('out/t-wall/take.mp4'), Path('out/t-wall')); print(r); assert r['status']=='ffmpeg only'"
           for t in flat wall actor; do ffmpeg -loglevel error -y -i out/t-$t/frames/cel0000.dib out/frame1-$t.png; done
           for t in flat wall sprite; do ffmpeg -loglevel error -y -i out/b-$t/frames/cel0000.dib out/b-frame1-$t.png; ffmpeg -loglevel error -y -i out/b-$t/frames/cel0012.dib out/b-frame13-$t.png; done
+      - name: Modern composite (clean backdrop + engine foreground) on the picture-wall take
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          from secondtake import post
+          d = Path("out/t-wall")
+          post.composite_modern(d / "frames", Path("out/bkgd.bmp"), Path("out/concept-bg.png"), d / "take-composite.mp4")
+          o = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+                                       "stream=width,height,r_frame_rate,nb_read_frames", "-of", "json", str(d / "take-composite.mp4")])
+          st = json.loads(o)["streams"][0]; print("composite:", st)
+          assert st["width"] == 2176 and st["height"] == 1224 and st["r_frame_rate"] == "30/1" and int(st["nb_read_frames"]) == 225
+          PY
+          for t in 1.0 4.0; do ffmpeg -loglevel error -y -ss $t -i out/t-wall/take-composite.mp4 -frames:v 1 out/composite-$t.png; done
+          # the backdrop must be the clean picture: far fewer distinct colours in the retro frame than in the composite frame
+          python3 - <<'PY'
+          import subprocess
+          def ncol(path):
+              raw = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", path, "-vf", "scale=544:306", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+              return len({raw[i:i + 3] for i in range(0, len(raw), 3)})
+          a, b = ncol("out/frame1-wall.png"), ncol("out/composite-1.0.png")
+          print("distinct colours: retro frame", a, "composite", b)
+          assert b > 3 * a, "composite must not be limited to the 256-colour palette"
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -132,4 +156,6 @@ jobs:
             out/actor-cutout.bmp
             out/actor.bmp
             out/t-wall/take-modern.mp4
+            out/t-wall/take-composite.mp4
+            out/composite-*.png
             out/t-flat/take.mp4

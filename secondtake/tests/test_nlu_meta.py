@@ -22,7 +22,7 @@ def chat(content):
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    monkeypatch.setattr(nlu, "RETRY_DELAY_S", 0)
+    monkeypatch.setattr(nlu, "RETRY_DELAYS_S", (0, 0))
     for v in ("MODEL_API_KEY", "MODEL_API_BASE", "MUSE_MODEL"):
         monkeypatch.delenv(v, raising=False)
 
@@ -123,7 +123,7 @@ def test_one_retry_on_transient_404_then_success(monkeypatch):
     assert nlu._call_llm("p") == OK and n["c"] == 2
 
 
-def test_only_one_retry(monkeypatch):
+def test_only_two_retries(monkeypatch):
     monkeypatch.setenv("MODEL_API_KEY", "k")
     n = {"c": 0}
 
@@ -133,10 +133,38 @@ def test_only_one_retry(monkeypatch):
     monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
     with pytest.raises(nlu.ProviderError, match="503"):
         nlu._call_llm("p")
-    assert n["c"] == 2
+    assert n["c"] == 3   # one try and two retries
 
 
 def test_prompt_lists_aliases():
     from secondtake.scene import load
     _, cfg = load("own_column")
     assert "столб" in nlu._prompt("x", cfg)
+
+
+def test_falls_back_to_the_second_model_when_the_default_keeps_answering_404(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "k")
+    models = []
+
+    def fake(req, timeout):
+        m = json.loads(req.data)["model"]
+        models.append(m)
+        if m == "muse-ember-1.0":
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(b"{}"))
+        return chat(json.dumps(OK))
+    monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
+    assert nlu._call_llm("p") == OK
+    assert models == ["muse-ember-1.0"] * 3 + ["muse-spark-1.3"]
+
+
+def test_explicit_model_has_no_fallback(monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "k"); monkeypatch.setenv("MUSE_MODEL", "mine")
+    seen = []
+
+    def fake(req, timeout):
+        seen.append(json.loads(req.data)["model"])
+        raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, io.BytesIO(b"{}"))
+    monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
+    with pytest.raises(nlu.ProviderError, match="404"):
+        nlu._call_llm("p")
+    assert set(seen) == {"mine"}

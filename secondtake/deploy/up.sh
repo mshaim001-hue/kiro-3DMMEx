@@ -4,7 +4,7 @@
 #   SECONDTAKE_IMAGE=<ref> secondtake/deploy/up.sh      pull a prebuilt image instead (see image.lock)
 #   SECONDTAKE_PULL=never                               never contact a registry (image must be loaded)
 #   MODEL_API_KEY=...                                   required for takes; passed to the container by name
-#   MODEL_API_BASE, MUSE_MODEL                          optional, passed through when set
+#   MODEL_API_BASE, MUSE_IMAGE_MODEL, SECONDTAKE_RENDER_MAX_CALLS   optional, passed through when set
 # The app port is bound to 127.0.0.1 only; the container joins the docker network "secondtake-net" so a
 # tunnel container can reach it as http://secondtake:7860. Re-running replaces the container (no duplicates).
 set -euo pipefail
@@ -25,7 +25,7 @@ fi
 "$DOCKER" rm -f secondtake >/dev/null 2>&1 || true
 t0=$(date +%s)
 RUNARGS=()
-for v in MODEL_API_KEY MODEL_API_BASE MUSE_MODEL; do
+for v in MODEL_API_KEY MODEL_API_BASE MUSE_IMAGE_MODEL SECONDTAKE_RENDER_MAX_CALLS; do
   [ -n "${!v:-}" ] && RUNARGS+=(-e "$v")   # name only: the value is not placed on the command line
 done
 "$DOCKER" run -d --pull "$PULL" --name secondtake --network secondtake-net --restart unless-stopped \

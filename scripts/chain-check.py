@@ -33,12 +33,15 @@ for f in sorted(orig):
 # explicit hold assertions on the engine output: ops are already in the edited timeline, so a wait:F:N means
 # the actor stands exactly where it was at frame F during frames F+1..F+N
 checked = 0
+starts = {int(op.split(":")[3]) for op in ops if op.split(":")[0] != "wait"}   # an op that begins inside a pause moves the actor from that frame on
 for op in ops:
     k, *r = op.split(":")
     if k != "wait":
         continue
     f, n = int(r[2]), int(r[3])
     for j in range(1, n + 1):
+        if f + j in starts:
+            continue
         a, b = got.get(f), got.get(f + j)
         if a is None or b is None or max(abs(x - y) for x, y in zip(a, b)) > 2e-3:
             bad.append((f + j, "held", b))

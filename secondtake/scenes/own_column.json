@@ -15,7 +15,9 @@
         "кубик",
         "куба",
         "кубу",
-        "Second Take Cube"
+        "Second Take Cube",
+        "cube",
+        "box"
       ],
       "scene": 0,
       "index": 0,
@@ -34,7 +36,11 @@
         "столбом",
         "столба",
         "столбу",
-        "столбе"
+        "столбе",
+        "column",
+        "post",
+        "pole",
+        "pillar"
       ],
       "occlusion_verified": true,
       "behind_offset": [

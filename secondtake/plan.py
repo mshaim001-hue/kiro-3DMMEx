@@ -140,7 +140,7 @@ def plan(params: EditParams, manifest: Manifest) -> list[str]:
     actors = {a.name.lower(): a for a in manifest.actors}
     actor = actors.get(params.actor.lower())
     if actor is None:
-        problems.append(f"нет актёра «{params.actor}»; доступны: {', '.join(a.name for a in manifest.actors)}")
+        problems.append(f"No actor \"{params.actor}\"; available: {', '.join(a.name for a in manifest.actors)}")
         raise EditError(problems, supported_examples(manifest))
 
     fps = manifest.fps
@@ -151,9 +151,9 @@ def plan(params: EditParams, manifest: Manifest) -> list[str]:
         obstacles = {o.name.lower(): o for o in manifest.obstacles}
         o = obstacles.get((params.behind or "").lower())
         if o is None:
-            problems.append(f"нет объекта «{params.behind}»")
+            problems.append(f"No object \"{params.behind}\" in the scene")
         elif not o.occlusion_verified:
-            problems.append(f"перекрытие объектом «{o.name}» не подтверждено рендером")
+            problems.append(f"Hiding behind \"{o.name}\" is not verified by a render")
         else:
             f1 = actor.first_frame + seconds_to_frames(params.behind_from_s or 0, fps)
             # The add frame (first_frame) carries the actor's add event; route edits start after it.
@@ -161,15 +161,15 @@ def plan(params: EditParams, manifest: Manifest) -> list[str]:
             if params.behind_to_s is None:
                 f2 = -1  # stay behind until the end of the scene
                 if not (actor.first_frame < f1 <= actor.last_frame):
-                    problems.append(f"начало {f1} вне кадров актёра {actor.first_frame + 1}–{actor.last_frame}")
+                    problems.append(f"The move starts at frame {f1}, outside the actor's frames {actor.first_frame + 1}-{actor.last_frame}")
             else:
                 f2 = actor.first_frame + seconds_to_frames(params.behind_to_s, fps)
                 if not (actor.first_frame < f1 < f2 <= actor.last_frame):
-                    problems.append(f"участок {f1}–{f2} вне кадров актёра {actor.first_frame + 1}–{actor.last_frame}")
+                    problems.append(f"The move {f1}-{f2} is outside the actor's frames {actor.first_frame + 1}-{actor.last_frame}")
             dx, dy, dz = o.behind_offset
             if params.peek is not None:
                 if params.peek not in o.peek_offsets:
-                    problems.append(f"выглянуть «{params.peek}»: допустимо {sorted(o.peek_offsets)}")
+                    problems.append(f"Peek \"{params.peek}\": allowed {sorted(o.peek_offsets)}")
                 else:
                     px, py, pz = o.peek_offsets[params.peek]
                     dx, dy, dz = dx + px, dy + py, dz + pz
@@ -184,18 +184,18 @@ def plan(params: EditParams, manifest: Manifest) -> list[str]:
             if o is not None and o.pass_frame is not None:
                 at = o.pass_frame
             else:
-                problems.append("не указано, когда начать паузу (например, «через 2 секунды»)")
+                problems.append("Say when the pause starts (for example, \"after 2 seconds\")")
                 at = actor.first_frame
         if n <= 0:
-            problems.append("пауза короче одного кадра")
+            problems.append("The pause is shorter than one frame")
         if at < keep:
-            problems.append("пауза начинается раньше неизменяемого начала")
+            problems.append("The pause starts inside the part that must stay unchanged")
         if not (actor.first_frame <= at and at + n <= actor.last_frame):
-            problems.append(f"пауза {at}–{at + n} вне кадров актёра {actor.first_frame}–{actor.last_frame}")
+            problems.append(f"The pause {at}-{at + n} is outside the actor's frames {actor.first_frame}-{actor.last_frame}")
         ops.append(f"wait:{actor.scene}:{actor.index}:{at}:{n}")
 
     if not ops and not problems:
-        problems.append("команда не содержит поддерживаемой правки")
+        problems.append("The script has no supported action")
     if problems:
         raise EditError(problems, supported_examples(manifest))
     return ops
@@ -275,16 +275,16 @@ def plan_script(script: ScriptPlan, manifest: Manifest) -> Report:
     ex = supported_examples(manifest)
     beats = script.beats
     if not beats:
-        raise EditError(["в сценарии нет ни одного поддерживаемого действия"], ex)
+        raise EditError(["The script has no supported action"], ex)
     if len(beats) > MAX_BEATS:
-        raise EditError([f"в сценарии {len(beats)} действий, за один дубль поддерживается не больше {MAX_BEATS}"], ex)
+        raise EditError([f"The script has {len(beats)} actions; one take supports at most {MAX_BEATS}"], ex)
     problems: list[str] = []
     reports = []
     for i, b in enumerate(beats, 1):
         try:
             reports.append(plan_report(b, manifest))
         except EditError as e:
-            problems += [f"действие {i}: {p}" if len(beats) > 1 else p for p in e.problems]
+            problems += [f"Action {i}: {p}" if len(beats) > 1 else p for p in e.problems]
             reports.append(None)
     if problems:
         raise EditError(problems, ex)
@@ -299,8 +299,8 @@ def plan_script(script: ScriptPlan, manifest: Manifest) -> Report:
         spans = [_span(o, a) for o in rep.ops]
         start, end = min(s for s, _ in spans), max(e for _, e in spans)
         if a.name in end_of and start < end_of[a.name]:
-            problems.append(f"действие {i} начинается в кадре {start}, раньше конца предыдущего действия "
-                            f"этого актёра (кадр {end_of[a.name]}): действия должны идти по времени и не пересекаться")
+            problems.append(f"Action {i} starts at frame {start}, before the previous action of this actor ends (frame {end_of[a.name]}): "
+                            f"actions must follow each other in time and must not overlap")
         end_of[a.name] = max(end_of.get(a.name, 0), end)
         d = inserted.get(a.name, 0)
         shifted = [_shift(o, d) for o in rep.ops]
@@ -308,8 +308,8 @@ def plan_script(script: ScriptPlan, manifest: Manifest) -> Report:
             r = o.split(":")
             end = int(r[3]) + int(r[4]) if r[0] == "wait" else max(int(r[3]), int(r[4]))
             if end > a.last_frame:
-                problems.append(f"действие {i}: после пауз предыдущих действий оно выходит за конец сцены "
-                                f"(кадр {end} при последнем кадре {a.last_frame}); сократите паузы или уберите действие")
+                problems.append(f"Action {i}: after the pauses of the earlier actions it runs past the end of the scene "
+                                f"(frame {end}, last frame {a.last_frame}); shorten the pauses or drop an action")
                 break
         ops += shifted
         inserted[a.name] = d + sum(int(o.split(":")[4]) for o in rep.ops if o.startswith("wait:"))

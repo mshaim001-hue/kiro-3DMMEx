@@ -3,6 +3,13 @@
 A director's note in plain language becomes checked scene parameters; 3DMMEx (a source port of Microsoft
 3D Movie Maker, https://github.com/benstone/3DMMEx) edits the project, saves a new .3mm and renders the next take.
 
+## The page
+English and minimal: title, script box, one hint line, **Shoot**, then the engine take (retro, what 3D Movie Maker drew). **Upscale**
+(enabled once a take exists) builds the modern version from that take's frames, wall picture and concept art, without a new engine
+render, and shows it under the take; the Muse still becomes the poster of the modern player. API: `POST /api/take {"command"}` → `{id}`,
+`GET /api/job/<id>` (`state`: running/done/not_applied/error, `message`, `files.mp4`, `upscale.state`, `files.modern_mp4`),
+`POST /api/upscale {"id"}`. Shoot never waits for the modern version. `SECONDTAKE_MODERN_STILLS=3` also makes two more Muse stills.
+
 ## Text model (Meta Muse, no local LLM)
 The script/note is parsed by Meta's Chat Completions API (OpenAI-compatible). Ollama is no longer used.
 | Variable | Required | Default |

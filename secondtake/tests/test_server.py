@@ -78,8 +78,7 @@ def test_busy_guard_and_zip(srv, monkeypatch):
     assert j["status"] == "готово" and j["source_unchanged"]
     assert "2,25 с → 14 кадров (6 кадров/с) → фактически 2,33 с" in j["applied"][1]
     zf = zipfile.ZipFile(server.WORK / "jobs" / b1["id"] / "second-take.zip")
-    assert sorted(zf.namelist()) == ["second-take/README.txt", "second-take/secondtake.3cn", "second-take/take-modern.mp4",
-                                     "second-take/take.3mm"]
+    assert sorted(zf.namelist()) == ["second-take/README.txt", "second-take/secondtake.3cn", "second-take/take.3mm"]
     assert "EXPANSIONS" in zf.read("second-take/README.txt").decode()
     code3, _ = post(base, "после завершения")  # lock released
     assert code3 == 202
@@ -91,7 +90,7 @@ def test_timeout_kills_engine(srv, monkeypatch):
     t = time.time()
     code, b = post(base, "долгий рендер")
     j = wait(base, b["id"])
-    assert j["status"] == "ошибка" and "не уложился" in j["error"]["problems"][0]
+    assert j["status"] == "ошибка" and "longer than" in j["error"]["problems"][0]
     assert time.time() - t < 15 and src.read_bytes() == b"MOVIE"
     assert post(base, "снова")[0] == 202
 def test_missing_key_is_reported_without_traceback(srv, monkeypatch):
@@ -103,35 +102,73 @@ def test_missing_key_is_reported_without_traceback(srv, monkeypatch):
     assert j["status"] == "ошибка"
     text = " ".join(j["error"]["problems"])
     assert "MODEL_API_KEY" in text and "Traceback" not in text
-def test_modern_file_is_served_and_zipped(srv):
+def upscale(base, jid):
+    req = urllib.request.Request(base + "/api/upscale", data=json.dumps({"id": jid}).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def wait_upscale(base, jid, limit=20):
+    for _ in range(limit * 10):
+        j = json.loads(urllib.request.urlopen(f"{base}/api/job/{jid}").read())
+        if j["upscale"]["state"] in ("done", "error"):
+            return j
+        time.sleep(0.1)
+    raise AssertionError("upscale did not finish")
+
+
+def test_shoot_has_no_modern_and_upscale_builds_it_later(srv):
     server, base, src = srv
+    calls = []
+    real = server.post.run
+    server.post.run = lambda raw, outdir, **kw: (calls.append(raw), real(raw, outdir, **kw))[1]
     code, b = post(base, "куб за колонной и пауза 2,25")
     j = wait(base, b["id"])
-    assert j["status"] == "готово" and j["modern"]["status"] == "ffmpeg only"
-    assert j["files"]["mp4"].endswith("/take.mp4") and j["files"]["modern_mp4"].endswith("/take-modern.mp4")
+    assert j["status"] == "готово" and j["state"] == "done" and j["message"] == "Done"
+    assert "modern_mp4" not in j["files"] and calls == [] and j["upscale"] == {"state": "idle"}   # Shoot does not wait for modern
+    code, r = upscale(base, b["id"])
+    assert code == 202
+    j = wait_upscale(base, b["id"])
+    assert j["upscale"]["state"] == "done" and j["files"]["modern_mp4"].endswith("/take-modern.mp4")
     assert urllib.request.urlopen(base + j["files"]["modern_mp4"]).read() == b"MODERN"
-    zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
-    assert "second-take/take-modern.mp4" in zf.namelist()
-def test_remapped_labels_reach_the_job_and_assets_are_degraded(srv, monkeypatch):
+    assert len(calls) == 1 and calls[0].name == "take.mp4"            # from the existing take, no new engine render
+    assert j["render"]["frames"] == 45
+
+
+def test_upscale_needs_a_finished_take_and_runs_one_at_a_time(srv):
+    server, base, src = srv
+    assert upscale(base, "0" * 32)[0] == 409                           # unknown job
+    code, b = post(base, "куб за колонной и пауза 2,25")
+    wait(base, b["id"])
+    server.UPSCALE_LOCK.acquire()                                      # another upscale is running
+    try:
+        assert upscale(base, b["id"])[0] == 409
+    finally:
+        server.UPSCALE_LOCK.release()
+    assert upscale(base, b["id"])[0] == 202
+    wait_upscale(base, b["id"])
+
+
+def test_messages_shown_in_the_page_are_english(srv, monkeypatch):
     server, base, src = srv
     from secondtake import nlu
-    real = server.real_parse
-    fake = lambda prompt: {"supported": True, "unsupported_reason": None,
-                           "beats": [{"actor": "заяц", "behind": "дерево", "pause_s": 2.25}]}
-    monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: real("за деревом 2,25", cfg, llm=fake))
-    seen = {}
-    def fake_assets(labels, script, outdir, **kw):
-        seen["labels"] = labels
-        (outdir).mkdir(parents=True, exist_ok=True); (outdir / "concept-bg.webp").write_bytes(b"IMG")
-        return {"status": "degraded", "files": {"concept_bg": "concept-bg.webp"}, "paths": {"concept_bg": str(outdir / "concept-bg.webp")},
-                "labels": labels, "notes": []}
-    monkeypatch.setattr(server.assets, "run", fake_assets)
-    code, b = post(base, "заяц уходит за дерево")
+    monkeypatch.setattr(server.nlu, "parse", lambda c, cfg: (_ for _ in ()).throw(nlu.Unsupported("the camera is fixed", {})))
+    code, b = post(base, "turn the camera")
     j = wait(base, b["id"])
-    assert j["status"] == "готово" and seen["labels"] == {"actor": "заяц", "object": "дерево"}
-    assert [(u["said"], u["slot"]) for u in j["understood"]] == [("заяц", "куб"), ("дерево", "колонна")]
-    assert j["assets"]["status"] == "degraded" and "paths" not in j["assets"]
-    assert urllib.request.urlopen(base + j["files"]["concept_bg"]).read() == b"IMG"
+    assert j["state"] == "not_applied" and j["message"] == "Not applied: the camera is fixed"
+    monkeypatch.delenv("MODEL_API_KEY", raising=False)
+    monkeypatch.setattr(server.nlu, "parse", server.real_parse)
+    code, b = post(base, "куб за колонной")
+    j = wait(base, b["id"])
+    assert j["state"] == "error" and j["message"].startswith("Failed: The text model is unavailable: MODEL_API_KEY is not set")
+    import re
+    assert not re.search("[а-яА-Я]", j["message"])
+
+
 def _wall_setup(server, monkeypatch, tmp_path, build_ok):
     real = server.real_parse
     fake = lambda prompt: {"supported": True, "unsupported_reason": None,
@@ -174,7 +211,6 @@ def test_wall_and_actor_in_engine_give_in_engine_status(srv, monkeypatch, tmp_pa
     j = wait(base, b["id"])
     assert j["status"] == "готово" and used["built"] and used["calls"] == [(True, True, "billboard")]
     assert j["assets"]["status"] == "in_engine" and j["assets"]["wall_in_engine"] and j["assets"]["actor_in_engine"]
-    assert any("актёр из Muse Image" in n for n in j["assets"]["notes"])
     zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
     assert zf.read("second-take/secondtake.3cn") == b"CUSTOM-3CN"
     assert not (server.WORK / "jobs" / b["id"] / "engine").exists()  # overlay removed after the render
@@ -187,7 +223,7 @@ def test_actor_texture_failure_keeps_the_wall_and_is_partial(srv, monkeypatch, t
     j = wait(base, b["id"])
     assert j["status"] == "готово" and used["calls"] == [(True, True, "billboard"), (True, True, "cube"), (True, False, None)]
     assert j["assets"]["status"] == "partial" and j["assets"]["wall_in_engine"] and not j["assets"]["actor_in_engine"]
-    assert any("актёр остаётся концептом" in n for n in j["assets"]["notes"])
+    assert j["assets"]["actor_in_engine"] is False
 
 
 def test_engine_failure_falls_back_to_flat_content_and_still_renders(srv, monkeypatch, tmp_path):
@@ -198,7 +234,7 @@ def test_engine_failure_falls_back_to_flat_content_and_still_renders(srv, monkey
     assert j["status"] == "готово" and j["assets"]["status"] == "degraded"
     assert not j["assets"]["wall_in_engine"] and not j["assets"]["actor_in_engine"]
     assert used["calls"] == [(True, True, "billboard"), (True, True, "cube"), (True, False, None), (False, True, "billboard"), (False, True, "cube")]
-    assert any("в движок не вошло" in n for n in j["assets"]["notes"])
+    assert any("not built into the engine" in n for n in j["assets"]["notes"])
     zf = zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip")
     assert zf.read("second-take/secondtake.3cn") == b"CONTENT"  # the reference content
 
@@ -210,4 +246,26 @@ def test_cube_texture_is_the_fallback_when_the_sprite_is_refused(srv, monkeypatc
     j = wait(base, b["id"])
     assert j["status"] == "готово" and used["calls"] == [(True, True, "billboard"), (True, True, "cube")]
     assert j["assets"]["status"] == "in_engine" and j["assets"]["actor_shape"] == "cube"
-    assert any("в движок не вошло" in n for n in j["assets"]["notes"])
+    assert any("not built into the engine" in n for n in j["assets"]["notes"])
+
+
+def test_page_is_minimal_english_in_the_agreed_order():
+    import re
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
+    assert not re.search("[а-яА-Я]", html)                                   # no Russian anywhere in the page
+    body = html[html.index("<body>"):html.index("<script>")]
+    order = ["<h1>Second Take</h1>", "<textarea", "Describe the take in plain English. Names like hare or tree are remapped to the "
+             "scene’s actor and post.", ">Shoot</button>", 'id="v1"', ">Upscale</button>", 'id="v2"']
+    pos = [body.index(x) for x in order]
+    assert pos == sorted(pos)
+    for gone in ("how we understood", "Как поняли", "provenance", "concept", "poster-strip", "<ul", "<pre", "ZIP", "orig"):
+        assert gone not in body
+    assert 'id="modern" hidden' in body and 'id="take" hidden' in body        # nothing but the form until a take exists
+    assert "api/upscale" in html and html.count("fetch('/api/take'") == 0     # the take goes through post(), upscale is separate
+
+
+def test_index_is_served(srv):
+    server, base, src = srv
+    page = urllib.request.urlopen(base + "/").read().decode()
+    assert "<h1>Second Take</h1>" in page

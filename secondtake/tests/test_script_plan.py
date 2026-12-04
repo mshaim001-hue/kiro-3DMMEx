@@ -46,7 +46,7 @@ def test_three_beats_move_then_two_pauses():
 
 def test_shifted_beat_that_no_longer_fits_the_scene_is_refused():
     # CI run 46933191017: this chain (second wait at 37 -> 43 after the shift, ending at 49 > 45) hung the engine.
-    with pytest.raises(EditError, match="выходит за конец сцены"):
+    with pytest.raises(EditError, match="runs past the end of the scene"):
         ops_for("с 1 до 3 за колонной, на 4 с замри на 1, на 6 с замри на 1",
                 beat(behind="колонна", behind_from_s=1, behind_to_s=3),
                 beat(pause_s=1, pause_at_s=4), beat(pause_s=1, pause_at_s=6))
@@ -85,10 +85,10 @@ def test_unsupported_and_empty_scripts():
 
 
 def test_overlapping_or_unordered_beats_are_refused():
-    with pytest.raises(EditError, match="не пересекаться"):
+    with pytest.raises(EditError, match="must not overlap"):
         ops_for("на 4 секунде замри на 1, потом на 2 секунде замри на 1",
                 beat(pause_s=1, pause_at_s=4), beat(pause_s=1, pause_at_s=2))
-    with pytest.raises(EditError, match="не пересекаться"):  # open-ended 'behind' runs to the end of the scene
+    with pytest.raises(EditError, match="must not overlap"):  # open-ended 'behind' runs to the end of the scene
         ops_for("пройди за колонной, на 4 секунде замри на 1", beat(behind="колонна"), beat(pause_s=1, pause_at_s=4))
 
 
@@ -96,7 +96,7 @@ def test_problem_in_one_beat_rejects_everything_and_names_the_beat():
     with pytest.raises(EditError) as e:
         ops_for("на 1 секунде замри на 1, потом на 30 секунде замри на 1",
                 beat(pause_s=1, pause_at_s=1), beat(pause_s=1, pause_at_s=30))
-    assert any(p.startswith("действие 2:") for p in e.value.problems)
+    assert any(p.startswith("Action 2:") for p in e.value.problems)
 
 
 def test_numbers_are_grounded_across_the_whole_text():

@@ -57,6 +57,7 @@ def _prompt(command: str, cfg: dict) -> str:
     obstacles = ", ".join(named(o) for o in cfg["obstacles"] if o["occlusion_verified"]) or "нет"
     return f"""Ты переводишь сценарий (одно или несколько предложений) для короткой 3D-сцены в JSON. Отвечай только JSON.
 Сцена: актёры: {actors}. Объекты, за которыми можно пройти: {obstacles}. Камера фиксирована.
+Сценарий может быть на английском или на русском. Поле unsupported_reason всегда пиши по-английски, одной короткой фразой.
 Сценарий разбей на упорядоченные биты (beats) в порядке времени. Один бит = одно действие актёра.
 В бит попадают только действия из словаря сцены:
 - пройти за объектом (behind = имя объекта; behind_from_s / behind_to_s = секунды от начала, если сказаны);
@@ -66,24 +67,26 @@ def _prompt(command: str, cfg: dict) -> str:
 «Уйди за объект и замри там» — это ОДИН бит (behind и pause_s вместе), а не два.
 Все времена считай от начала исходного дубля, а не от конца предыдущего бита.
 Не больше {MAX_BEATS} битов. Если действий больше, ставь supported=false и объясни это в unsupported_reason.
-Актёр и объект могут называться в сценарии иначе (заяц, дерево, пень): это не отказ. Пиши в actor и behind имя так,
+Актёр и объект могут называться в сценарии иначе (заяц, hare, дерево, tree, пень): это не отказ. Пиши в actor и behind имя так,
 как оно сказано в сценарии (если оно есть в списке, то основное имя из списка); сцена сама подставит доступный слот. Всё остальное (цвет, размер, звук, новые объекты, камера, прыжки, повороты, скорость) не поддерживается:
 если в сценарии есть хоть одна неподдерживаемая часть, ставь supported=false, beats=[] и объясни её в unsupported_reason.
 Схема ответа:
 {{"supported": true|false, "beats": [{{"actor": строка|null, "behind": строка|null, "behind_from_s": число|null,
  "behind_to_s": число|null, "pause_s": число|null, "pause_at_s": число|null, "keep_until_s": число|null,
  "peek": "left"|"right"|null}}], "unsupported_reason": строка|null}}
-Числа пиши цифрами с точкой: «полторы» = 1.5, «две с четвертью» = 2.25.
+Числа пиши цифрами с точкой: «полторы» = 1.5, «две с четвертью» = 2.25, "one and a half seconds" = 1.5, "half a second" = 0.5.
 Каждое числовое поле заполняй только числом, которое прямо сказано в сценарии; иначе null.
 Пауза «там», «за ним» без времени означает паузу за объектом: pause_at_s = null.
-«Постой», «замри», «подожди», «остановись» — это пауза. «Уйди за», «спрячься за», «пройди за» — это behind.
+«Постой», «замри», «подожди», «остановись», "wait", "freeze", "stop", "stand still" — это пауза. «Уйди за», «спрячься за», «пройди за», "go behind", "hide behind", "walk behind" — это behind.
 Примеры:
 Сценарий: спрячь куб за колонной
 {{"supported": true, "beats": [{{"actor": "куб", "behind": "колонна", "behind_from_s": null, "behind_to_s": null, "pause_s": null, "pause_at_s": null, "keep_until_s": null, "peek": null}}], "unsupported_reason": null}}
 Сценарий: Куб идёт как обычно. Через 3 секунды он замирает на 2 секунды. Потом, на 8 секунде, замирает ещё на 1 секунду.
 {{"supported": true, "beats": [{{"actor": "куб", "behind": null, "behind_from_s": null, "behind_to_s": null, "pause_s": 2, "pause_at_s": 3, "keep_until_s": null, "peek": null}}, {{"actor": "куб", "behind": null, "behind_from_s": null, "behind_to_s": null, "pause_s": 1, "pause_at_s": 8, "keep_until_s": null, "peek": null}}], "unsupported_reason": null}}
+Сценарий: The hare walks behind the post and freezes there for one and a half seconds.
+{{"supported": true, "beats": [{{"actor": "hare", "behind": "post", "behind_from_s": null, "behind_to_s": null, "pause_s": 1.5, "pause_at_s": null, "keep_until_s": null, "peek": null}}], "unsupported_reason": null}}
 Сценарий: поверни камеру влево
-{{"supported": false, "beats": [], "unsupported_reason": "камера фиксирована"}}
+{{"supported": false, "beats": [], "unsupported_reason": "the camera is fixed"}}
 Сценарий: {command}
 """
 def _extract_json(text: str) -> dict:
@@ -98,9 +101,9 @@ def _extract_json(text: str) -> dict:
     try:
         out = json.loads(t)
     except ValueError:
-        raise ProviderError("модель вернула не JSON")
+        raise ProviderError("the model did not return JSON")
     if not isinstance(out, dict):
-        raise ProviderError("модель вернула не объект JSON")
+        raise ProviderError("the model did not return a JSON object")
     return out
 def _api_detail(e, key: str) -> str:
     """Short API error text (error.message), truncated, with the key redacted. Never the whole body."""
@@ -112,7 +115,7 @@ def _api_detail(e, key: str) -> str:
 def _call_llm(prompt: str, timeout: float = 60) -> dict:
     key = api_key()
     if not key:
-        raise MissingApiKey("не задан MODEL_API_KEY: укажите ключ Meta API в окружении (см. .env.example)")
+        raise MissingApiKey("MODEL_API_KEY is not set: put your Meta API key in the environment (see .env.example)")
     models = [model_name()]
     if not os.environ.get("MUSE_MODEL"):
         models += FALLBACK_MODELS      # the default may answer "model not found" for a while; same API, same key
@@ -138,16 +141,16 @@ def _call_llm(prompt: str, timeout: float = 60) -> dict:
                 if e.code != 404 or mi == len(models) - 1:
                     raise
     except urllib.error.HTTPError as e:
-        raise ProviderError(f"Meta API: HTTP {e.code}" + {401: " (проверьте MODEL_API_KEY)", 403: " (проверьте MODEL_API_KEY)",
-                                                   400: " (запрос отклонён: проверьте MUSE_MODEL и параметры)",
-                                                   429: " (лимит запросов, повторите позже)"}.get(e.code, "")
+        raise ProviderError(f"Meta API: HTTP {e.code}" + {401: " (check MODEL_API_KEY)", 403: " (check MODEL_API_KEY)",
+                                                   400: " (request rejected: check MUSE_MODEL and parameters)",
+                                                   429: " (rate limit, try again later)"}.get(e.code, "")
                             + _api_detail(e, key))
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise ProviderError(f"Meta API недоступен: {type(e).__name__}")
+        raise ProviderError(f"Meta API is unreachable: {type(e).__name__}")
     try:
         content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError):
-        raise ProviderError("Meta API: неожиданный формат ответа")
+        raise ProviderError("Meta API: unexpected response format")
     return _extract_json(content)
 def resolve(name, cfg: dict, kind: str):
     """(slot, said, remapped). Known names/aliases keep their slot. An unknown actor takes the first actor slot; an unknown
@@ -168,7 +171,7 @@ def _dec(v):
     try:
         return Decimal(str(v).replace(",", "."))
     except InvalidOperation:
-        raise ValueError(f"не число: {v!r}")
+        raise ValueError(f"not a number: {v!r}")
 
 
 _WORDS = {"полторы": "1.5", "полтора": "1.5", "половину": "0.5", "пол": "0.5", "одну": "1", "одна": "1", "один": "1",
@@ -176,10 +179,31 @@ _WORDS = {"полторы": "1.5", "полтора": "1.5", "половину": 
 _COMPOUND = {"две с четвертью": "2.25", "две с половиной": "2.5", "одну с четвертью": "1.25", "три с половиной": "3.5"}
 
 
+_EN_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+_EN_FRAC = {"half": "0.5", "quarter": "0.25"}
+_EN_UNIT = r"(?:seconds?|secs?)\b"
+_EN_W = r"(one|two|three|four|five|six|seven|eight|nine|ten)"
+# English number words count only next to a time unit, so "one hare" or "no one" never become a stated time.
+_EN_PATTERNS = [
+    (re.compile(r"\b(?:a|one)\s+second\s+and\s+(?:a\s+)?(half|quarter)\b"), lambda m: Decimal(1) + Decimal(_EN_FRAC[m.group(1)])),
+    (re.compile(r"\bhalf\s+(?:a\s+)?second\b"), lambda m: Decimal("0.5")),
+    (re.compile(r"\b(?:a\s+)?quarter\s+(?:of\s+)?(?:a\s+)?second\b"), lambda m: Decimal("0.25")),
+    (re.compile(r"\b" + _EN_W + r"\s+and\s+(?:a\s+)?(half|quarter)\s+" + _EN_UNIT),
+     lambda m: Decimal(_EN_NUM[m.group(1)]) + Decimal(_EN_FRAC[m.group(2)])),
+    (re.compile(r"\b" + _EN_W + r"\s+" + _EN_UNIT), lambda m: Decimal(_EN_NUM[m.group(1)])),
+    (re.compile(r"\ba\s+second\b"), lambda m: Decimal(1)),
+]
+
+
 def numbers_in(text: str) -> set:
-    """Numbers stated in the note, as Decimals (digits with ',' or '.', and common Russian number words)."""
+    """Numbers stated in the script, as Decimals: digits with ',' or '.', common Russian number words, and English number words
+    next to a time unit ("two seconds", "one and a half seconds", "half a second")."""
     t = text.lower().replace("ё", "е")
     found = {Decimal(m.replace(",", ".")) for m in re.findall(r"\d+(?:[.,]\d+)?", t)}
+    for rx, val in _EN_PATTERNS:
+        for m in rx.finditer(t):
+            found.add(val(m))
+        t = rx.sub(" ", t)
     for k, v in _COMPOUND.items():
         if k in t:
             found.add(Decimal(v))
@@ -188,8 +212,6 @@ def numbers_in(text: str) -> set:
         if w in _WORDS:
             found.add(Decimal(_WORDS[w]))
     return found
-
-
 NUMERIC = ("behind_from_s", "behind_to_s", "pause_s", "pause_at_s", "keep_until_s")
 
 
@@ -218,12 +240,12 @@ def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[ScriptPlan, dict]:
     returns no beats, returns more than MAX_BEATS, or when a number stated in the script was not used."""
     raw = llm(_prompt(command, cfg))
     if not raw.get("supported", True):
-        raise Unsupported(raw.get("unsupported_reason") or "сценарий вне словаря", raw)
+        raise Unsupported(raw.get("unsupported_reason") or "the script is outside what the scene supports", raw)
     beats = raw.get("beats")
     if not isinstance(beats, list) or not beats:
-        raise Unsupported("в сценарии не найдено поддерживаемых действий", raw)
+        raise Unsupported("the script has no supported action", raw)
     if len(beats) > MAX_BEATS:
-        raise Unsupported(f"в сценарии {len(beats)} действий, за один дубль поддерживается не больше {MAX_BEATS}", raw)
+        raise Unsupported(f"the script has {len(beats)} actions; one take supports at most {MAX_BEATS}", raw)
     # Grounding: a number the model returned is kept only if the script actually states it (whole text, any beat).
     stated = numbers_in(command)
     dropped = []
@@ -239,9 +261,8 @@ def parse(command: str, cfg: dict, llm=_call_llm) -> tuple[ScriptPlan, dict]:
     used = {_dec(b.get(k)) for b in beats for k in NUMERIC} - {None}
     unused = sorted(stated - used)
     if unused:
-        raise Unsupported("не удалось однозначно понять часть сценария с числом "
-                          + ", ".join(str(u).replace(".", ",") for u in unused)
-                          + "; сформулируйте, например: «замри за колонной на 2,25 секунды»", raw)
+        raise Unsupported("could not tell what the number " + ", ".join(str(u) for u in unused)
+                          + " refers to; try something like: \"freeze behind the post for 2.25 seconds\"", raw)
     beats = _merge_pause_behind(beats)
     out, mapping, seen = [], [], set()
     def note(kind, said, slot, remapped):

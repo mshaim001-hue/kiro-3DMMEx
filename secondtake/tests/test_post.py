@@ -65,7 +65,7 @@ def test_ffmpeg_command_is_upscale_sharpen_cfr(tmp_path):
 def test_no_ffmpeg_is_a_status_not_a_crash(tmp_path, monkeypatch):
     monkeypatch.setattr(post.shutil, "which", lambda n: None)
     res = post.run(tmp_path / "take.mp4", tmp_path)
-    assert res["status"] == "unavailable" and "ffmpeg не найден" in res["notes"][0]
+    assert res["status"] == "unavailable" and "ffmpeg not found" in res["notes"][0]
 
 
 def test_ffmpeg_failure_leaves_no_partial_file(tmp_path):
@@ -93,6 +93,7 @@ def test_image_poster_on_success_and_key_not_leaked(tmp_path, monkeypatch):
 
 
 def test_image_400_retries_minimal_body_then_degrades(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECONDTAKE_MODERN_STILLS", "3")
     monkeypatch.setenv("MODEL_API_KEY", "secret-abc")
     raw = tmp_path / "take.mp4"; raw.write_bytes(b"RAW")
     bodies = []
@@ -111,6 +112,7 @@ def test_image_400_retries_minimal_body_then_degrades(tmp_path, monkeypatch):
 
 
 def test_three_stills_are_made_and_anchored_on_concept_art(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECONDTAKE_MODERN_STILLS", "3")
     monkeypatch.setenv("MODEL_API_KEY", "k")
     raw = tmp_path / "take.mp4"; raw.write_bytes(b"RAW")
     bg = tmp_path / "concept-bg.webp"; bg.write_bytes(b"RIFFxxxxWEBP")
@@ -191,4 +193,14 @@ def test_composite_command_and_fallback_to_plain_modern(tmp_path, monkeypatch):
         Path(cmd[-1]).write_bytes(b"PLAIN"); return Done()
     res = post.run(raw, tmp_path, runner=run_bad, assets=assets)
     assert res["how"] == "ffmpeg" and (tmp_path / "take-modern.mp4").read_bytes() == b"PLAIN"
-    assert any("чистый фон не получился" in n for n in res["notes"])
+    assert any("clean-backdrop composite failed" in n for n in res["notes"])
+
+
+def test_only_the_poster_is_made_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_API_KEY", "k")
+    raw = tmp_path / "take.mp4"; raw.write_bytes(b"RAW")
+    def run(cmd, **kw):
+        Path(cmd[-1]).write_bytes(b"X"); return Done()
+    calls = []
+    res = post.run(raw, tmp_path, runner=run, urlopen=img_ok(calls))
+    assert len(calls) == 1 and res["poster"] == "take-modern-poster.webp" and res["stills"] == []

@@ -65,4 +65,4 @@ def test_stated_number_ignored_by_model_is_refused():
     with pytest.raises(nlu.Unsupported) as e:
         nlu.parse("пройди за колонной и замри на полторы секунды", CFG,
                   llm=fake(script({"actor": "куб", "behind": "колонна"})))
-    assert "1,5" in e.value.reason
+    assert "1.5" in e.value.reason

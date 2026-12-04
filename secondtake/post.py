@@ -36,7 +36,7 @@ def ffmpeg_modern(src: Path, dst: Path, run=subprocess.run, timeout: float = 180
     """Raises RuntimeError with a short message; never leaves a half-written dst."""
     exe = shutil.which("ffmpeg")
     if not exe:
-        raise RuntimeError("ffmpeg не найден")
+        raise RuntimeError("ffmpeg not found")
     tmp = dst.with_suffix(".part.mp4")
     cmd = [exe, "-loglevel", "error", "-y", "-i", str(src), "-vf", VF, "-an", "-c:v", "libx264", "-crf", "18",
            "-preset", "fast", "-movflags", "+faststart", str(tmp)]
@@ -44,10 +44,10 @@ def ffmpeg_modern(src: Path, dst: Path, run=subprocess.run, timeout: float = 180
         r = run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError("ffmpeg не уложился во время")
+        raise RuntimeError("ffmpeg ran out of time")
     if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
         tmp.unlink(missing_ok=True)
-        raise RuntimeError("ffmpeg завершился с ошибкой: " + (r.stderr or "")[-200:].strip())
+        raise RuntimeError("ffmpeg failed: " + (r.stderr or "")[-200:].strip())
     tmp.replace(dst)
 
 
@@ -61,12 +61,12 @@ def write_fg_mask(frames_dir: Path, wall_bmp: Path, dst_raw: Path) -> int:
         for f in sorted(Path(frames_dir).glob("cel*.dib")):
             fr = art.read_bmp(f)
             if (fr.w, fr.h) != (wall.w, wall.h):
-                raise RuntimeError("размер кадра не совпал с фоном")
+                raise RuntimeError("frame size does not match the wall picture")
             for ra, rb in zip(fr.px, wall.px):
                 out.write(bytes(0 if x == y else 255 for x, y in zip(ra, rb)))
             n += 1
     if not n:
-        raise RuntimeError("нет кадров движка")
+        raise RuntimeError("no engine frames")
     return n
 
 
@@ -77,7 +77,7 @@ def composite_modern(frames_dir: Path, wall_bmp: Path, clean_bg: Path, dst: Path
     RuntimeError; the caller falls back to ffmpeg_modern()."""
     exe = shutil.which("ffmpeg")
     if not exe:
-        raise RuntimeError("ffmpeg не найден")
+        raise RuntimeError("ffmpeg not found")
     from secondtake import assets as assets_mod   # local import: assets imports this module
     wall_crop = assets_mod.WALL_CROP
     w, h = size
@@ -103,7 +103,7 @@ def composite_modern(frames_dir: Path, wall_bmp: Path, clean_bg: Path, dst: Path
             raise RuntimeError("ffmpeg composite: " + (r.stderr or "")[-200:].strip())
         tmp.replace(dst)
     except subprocess.TimeoutExpired:
-        raise RuntimeError("composite не уложился во время")
+        raise RuntimeError("composite ran out of time")
     finally:
         mask.unlink(missing_ok=True)
 
@@ -121,11 +121,11 @@ def duration_s(src: Path, run=subprocess.run) -> float:
 def key_frame(src: Path, dst_png: Path, run=subprocess.run, at_s: float = 3.0) -> None:
     exe = shutil.which("ffmpeg")
     if not exe:
-        raise RuntimeError("ffmpeg не найден")
+        raise RuntimeError("ffmpeg not found")
     r = run([exe, "-loglevel", "error", "-y", "-ss", f"{at_s:.2f}", "-i", str(src), "-frames:v", "1", str(dst_png)],
             capture_output=True, text=True, timeout=60)
     if r.returncode != 0 or not dst_png.exists():
-        raise RuntimeError("не удалось взять ключевой кадр")
+        raise RuntimeError("could not take a key frame")
 
 
 def _sniff_mime(b: bytes) -> str:
@@ -137,7 +137,7 @@ def image_call(path: str, body: dict, urlopen=urllib.request.urlopen, timeout: f
     short message (never the key or the body). On HTTP 400 retries once with the documented minimum (no extra fields)."""
     key = nlu.api_key()
     if not key:
-        raise RuntimeError("нет MODEL_API_KEY")
+        raise RuntimeError("MODEL_API_KEY is not set")
     extra = {"reasoning_strength": "low", "tool_enablement": {"enable_web_search": False, "enable_image_search": False,
                                                               "enable_shell": False}}
     last = None
@@ -162,7 +162,7 @@ def image_call(path: str, body: dict, urlopen=urllib.request.urlopen, timeout: f
         except (urllib.error.URLError, OSError, ValueError, KeyError, IndexError, TypeError) as e:
             last = f"Image API: {type(e).__name__}"
             break
-    raise RuntimeError(last or "Image API: ошибка")
+    raise RuntimeError(last or "Image API: error")
 
 
 def muse_image_edit(png: bytes, urlopen=urllib.request.urlopen, timeout: float = 120, refs=(), prompt: str = STYLE_PROMPT):
@@ -180,6 +180,15 @@ def muse_image_generate(prompt: str, size: str = "1792x1024", urlopen=urllib.req
 STILL_AT = (0.18, 0.5, 0.82)  # fractions of the take: start, middle, end
 
 
+def still_count() -> int:
+    """How many key frames Muse Image restyles. 1 = only the poster of the modern player (the page shows nothing else);
+    SECONDTAKE_MODERN_STILLS=3 also makes the middle and end stills for the API/ZIP."""
+    try:
+        return max(1, min(len(STILL_AT), int(os.environ.get("SECONDTAKE_MODERN_STILLS", "1"))))
+    except ValueError:
+        return 1
+
+
 def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.urlopen, assets: dict | None = None) -> dict:
     """Returns {"status": "ffmpeg only"|"ffmpeg + image"|"unavailable", "modern_mp4": name|None, "poster": name|None,
     "stills": [names], "notes": [...]}. Never raises. The raw retro take is never modified.
@@ -194,7 +203,7 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
                 composite_modern(Path(paths["frames"]), Path(paths["wall_bmp"]), Path(paths["concept_bg"]), outdir / OUT_MP4, run=runner)
                 how = "composite"
             except Exception as e:
-                res["notes"].append(f"чистый фон не получился, обычный апскейл: {e}")
+                res["notes"].append(f"clean-backdrop composite failed, plain upscale used: {e}")
         if how != "composite":
             ffmpeg_modern(raw, outdir / OUT_MP4, run=runner)
     except Exception as e:  # post is optional: the raw take stays the result
@@ -202,7 +211,7 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
         return res
     res.update(status="ffmpeg only", modern_mp4=OUT_MP4, how=how)
     if not image_enabled():
-        res["notes"].append("Muse Image пропущен: нет ключа или отключён (SECONDTAKE_MODERN_IMAGE=0)")
+        res["notes"].append("Muse Image skipped: no key, or switched off (SECONDTAKE_MODERN_IMAGE=0)")
         return res
     refs, prompt = [], STYLE_PROMPT
     names = []
@@ -224,13 +233,13 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
         src_for_stills = outdir / OUT_MP4 if how == "composite" else raw   # the clean composite gives cleaner stills
         total = duration_s(src_for_stills, run=runner)
         frames = []
-        for i, f in enumerate(STILL_AT, 1):
+        for i, f in enumerate(STILL_AT[:still_count()], 1):
             png = outdir / f"keyframe-{i}.png"
             try:
                 key_frame(src_for_stills, png, run=runner, at_s=max(0.0, min(total - 0.2, total * f)))
                 frames.append((i, png))
             except Exception as e:
-                res["notes"].append(f"кадр {i}: {e}")
+                res["notes"].append(f"frame {i}: {e}")
         def one(item):
             i, png = item
             try:
@@ -239,7 +248,7 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
                 (outdir / name).write_bytes(blob)
                 return i, name, None
             except Exception as e:
-                return i, None, f"Muse Image, кадр {i}: {e}"
+                return i, None, f"Muse Image, frame {i}: {e}"
         with ThreadPoolExecutor(max_workers=3) as pool:  # each edit takes ~10-35 s: run them together
             for i, name, err in sorted(pool.map(one, frames)):
                 if name and i == 1:
@@ -249,7 +258,7 @@ def run(raw: Path, outdir: Path, runner=subprocess.run, urlopen=urllib.request.u
                 else:
                     res["notes"].append(err)
     except Exception as e:
-        res["notes"].append(f"Muse Image недоступен, остался ffmpeg: {e}")
+        res["notes"].append(f"Muse Image unavailable, ffmpeg only: {e}")
     if res["poster"] or res["stills"]:
         res["status"] = "ffmpeg + image"
     return res

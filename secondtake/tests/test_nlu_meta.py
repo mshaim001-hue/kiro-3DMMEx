@@ -96,7 +96,7 @@ def test_bad_model_output(monkeypatch, content):
 def test_unexpected_response_shape(monkeypatch):
     monkeypatch.setenv("MODEL_API_KEY", "k")
     monkeypatch.setattr(nlu.urllib.request, "urlopen", lambda req, timeout: Resp(b'{"x": 1}'))
-    with pytest.raises(nlu.ProviderError, match="формат"):
+    with pytest.raises(nlu.ProviderError, match="unexpected response format"):
         nlu._call_llm("p")
 
 
@@ -106,7 +106,7 @@ def test_network_failure(monkeypatch):
     def fake(req, timeout):
         raise urllib.error.URLError("down")
     monkeypatch.setattr(nlu.urllib.request, "urlopen", fake)
-    with pytest.raises(nlu.ProviderError, match="недоступен"):
+    with pytest.raises(nlu.ProviderError, match="unreachable"):
         nlu._call_llm("p")
 
 

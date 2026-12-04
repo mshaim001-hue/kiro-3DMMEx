@@ -11,11 +11,20 @@ for note in "$@"; do i=$((i+1))
     st=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$OUT/job$i.json")
     case "$st" in готово|"не применено"|ошибка) echo " client seconds: $(python3 -c "import time;print(round(time.time()-$t0,1))")"; break;; esac; sleep 1
   done
+  # the page's second button: build the modern version from the finished take (no new engine render), only for the hare script
+  if grep -q '"state": "done"' "$OUT/job$i.json" && echo "$note" | grep -qiE 'hare|заяц'; then
+    curl -sf -X POST "$BASE/api/upscale" -H 'Content-Type: application/json' -d "{\"id\": \"$id\"}" >/dev/null || echo " upscale request failed"
+    for t in $(seq 1 300); do
+      curl -sf "$BASE/api/job/$id" > "$OUT/job$i.json"
+      us=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("upscale",{}).get("state","idle"))' "$OUT/job$i.json")
+      case "$us" in done|error) echo " upscale: $us after $t s"; break;; esac; sleep 1
+    done
+  fi
   python3 - "$OUT/job$i.json" <<'PY'
 import json, sys
 j = json.load(open(sys.argv[1]))
 print(f"--- {j['command']}\n status: {j['status']}")
-for k in ("model", "params", "ops", "applied", "warnings", "error", "source_unchanged", "understood", "labels", "assets", "modern"):
+for k in ("state", "message", "upscale", "ops", "error", "source_unchanged", "labels", "assets", "modern"):
     if k in j: print(f" {k}: {json.dumps(j[k], ensure_ascii=False)}")
 if "render" in j: print(f" render: {j['render']['frames']} frames in {j['render']['seconds']} s")
 if "track" in j:

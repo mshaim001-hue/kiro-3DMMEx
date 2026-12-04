@@ -49,6 +49,8 @@ STARTED = time.time()
 MANIFEST, CFG = load(SCENE_ID)
 LOCK = threading.Lock()  # held for the whole job: model + engine
 JOBS: dict[str, dict] = {}
+POSTCTX: dict[str, dict] = {}   # job id -> {"outdir", "assets"} kept for Upscale
+UPSCALE_LOCK = threading.Lock()  # one upscale at a time (CPU and image API)
 STATE = {"active": None}
 ORIGINAL: dict = {}
 
@@ -70,11 +72,11 @@ def _render(ops: list[str], outdir: Path, job: dict | None = None, exe: str | No
             lines.append(line.rstrip())
             if job is not None:
                 if line.startswith("secondtake: saved"):
-                    job["stage"] = "сохранён новый .3mm, повторное открытие"
+                    job["stage"] = "Saving the take"
                 elif line.startswith("source sha256"):
-                    job["stage"] = "рендер кадров"
+                    job["stage"] = "Rendering frames"
                 elif line.startswith("frames="):
-                    job["stage"] = "сборка MP4"
+                    job["stage"] = "Encoding the video"
 
     rt = threading.Thread(target=reader, daemon=True)
     rt.start()
@@ -89,7 +91,7 @@ def _render(ops: list[str], outdir: Path, job: dict | None = None, exe: str | No
                     or "SOURCE" in l)
     if p.returncode != 0:
         tail = "\n".join(l for l in lines[-15:] if "ALSA" not in l and "jack" not in l.lower())
-        raise RuntimeError(f"движок завершился с кодом {p.returncode}\n{log[-1500:]}\n{tail}")
+        raise RuntimeError(f"The engine exited with code {p.returncode}\n{log[-1500:]}\n{tail}")
     m = re.search(r"frames=(\d+)", log)
     return {"seconds": round(time.time() - t0, 1), "frames": int(m.group(1)) if m else None}
 
@@ -123,14 +125,14 @@ def _job(jid: str):
     job = JOBS[jid]
     t0 = time.time()
     try:
-        job["stage"] = "распознаю команду (модель)"
+        job["stage"] = "Reading the script"
         try:
             script, raw = nlu.parse(job["command"], CFG)
         except (nlu.MissingApiKey, nlu.ProviderError) as e:  # message only: no traceback, no key
-            job.update(status="ошибка", error={"problems": [f"модель недоступна: {e}"], "examples": []})
+            job.update(status="ошибка", error={"problems": [f"The text model is unavailable: {e}"], "examples": []})
             return
         except nlu.Unsupported as e:
-            job.update(status="не применено", error={"problems": [f"вне словаря: {e.reason}"],
+            job.update(status="не применено", error={"problems": [f"Not supported: {e.reason}"],
                                                      "examples": supported_examples(MANIFEST)}, model=e.raw)
             return
         job["model"] = raw
@@ -154,7 +156,7 @@ def _job(jid: str):
         # engine overlay whose secondtake.3cn has that wall (column, z-buffer and camera unchanged). Any failure: flat wall.
         ov = None
         if assets.wanted(labels):
-            job["stage"] = "картинки Muse Image: фон и актёр"
+            job["stage"] = "Preparing the scene pictures"
             athread.join(ASSET_WAIT)
             res = box.get("r")
             if res and assets.palette_path().exists():
@@ -166,7 +168,7 @@ def _job(jid: str):
                         try:
                             made[name] = make(Path(res["paths"][key]), outdir / name)
                         except Exception as e:
-                            res["notes"].append(f"{name}: не подготовлена для движка: {e}")
+                            res["notes"].append(f"{name}: not prepared for the engine: {e}")
                 bg, cut, cube = made.get("bkgd.bmp"), made.get("actor-cutout.bmp"), made.get("actor.bmp")
                 # best to worst: wall + sprite, wall + textured cube, wall only, sprite only, cube only; each failure falls back
                 # to the next, and finally to the flat procedural content
@@ -182,44 +184,33 @@ def _job(jid: str):
                         break
                     except Exception as e:
                         ov = None
-                        res["notes"].append("в движок не вошло (" + " + ".join(
-                            x for x, f in (("фон", w), (f"актёр: {'спрайт' if shape == 'billboard' else 'куб'}", a)) if f) + f"): {e}")
-        job["stage"] = "движок: правка маршрута"
+                        res["notes"].append("not built into the engine (" + " + ".join(
+                            x for x, f in (("wall", w), (f"actor: {'sprite' if shape == 'billboard' else 'cube'}", a)) if f) + f"): {e}")
+        job["stage"] = "Shooting"
         try:
             job["render"] = _render(rep.ops, outdir, job, exe=ov["exe"] if ov else None)
         finally:
             overlay.cleanup(ov)
         job["source_unchanged"] = _sha(SOURCE) == before
         job["track"] = _track(outdir)
-        job["stage"] = "современный вид (ffmpeg, Muse Image)"
         athread.join(ASSET_WAIT)
         job["assets"] = box.get("r") or {"status": "skipped", "files": {}, "paths": {}, "labels": labels,
-                                           "notes": ["картинки не успели"]}
+                                           "notes": ["pictures were not ready"]}
         wall_in, actor_in = bool(ov and ov["wall"]), bool(ov and ov["actor"])
         job["assets"]["status"] = assets.final_status(job["assets"], wall_in, actor_in)
         job["assets"]["wall_in_engine"], job["assets"]["actor_in_engine"] = wall_in, actor_in
         job["assets"]["actor_shape"] = ov.get("actor_shape") if ov else None
-        if wall_in or actor_in:
-            job["assets"]["notes"].append("в движке: " + ", ".join(
-                x for x, f in (("фон из Muse Image", wall_in), (("актёр из Muse Image (вырезанный спрайт)" if ov and ov.get("actor_shape") == "billboard" else "актёр из Muse Image (текстура куба)"), actor_in)) if f)
-                + ("; актёр остаётся концептом" if not actor_in else ""))
         if ov is not None and ov.get("wall"):  # the clean backdrop + engine foreground composite needs these
             job["assets"].setdefault("paths", {}).update(wall_bmp=str(outdir / "bkgd.bmp"), frames=str(outdir / "frames"))
-        job["modern"] = post.run(outdir / "take.mp4", outdir, assets=job["assets"])  # never raises; raw take stays primary
+        POSTCTX[jid] = {"outdir": outdir, "assets": json.loads(json.dumps(job["assets"]))}   # what Upscale needs; server paths stay here
         _zip(outdir, job)
         job["files"] = {"mp4": f"/files/jobs/{jid}/take.mp4", "zip": f"/files/jobs/{jid}/second-take.zip"}
-        if job["modern"]["modern_mp4"]:
-            job["files"]["modern_mp4"] = f"/files/jobs/{jid}/{job['modern']['modern_mp4']}"
         for k, fn in job["assets"]["files"].items():
             job["files"][k] = f"/files/jobs/{jid}/{fn}"
         job["assets"] = {k: v for k, v in job["assets"].items() if k != "paths"}  # no server paths in the API
-        if job["modern"]["stills"]:
-            job["files"]["modern_stills"] = [f"/files/jobs/{jid}/{n}" for n in job["modern"]["stills"]]
-        if job["modern"]["poster"]:
-            job["files"]["poster"] = f"/files/jobs/{jid}/{job['modern']['poster']}"
         job["status"] = "готово"
     except subprocess.TimeoutExpired:
-        job.update(status="ошибка", error={"problems": [f"рендер не уложился в {TIMEOUT} с и остановлен; исходник не изменён"],
+        job.update(status="ошибка", error={"problems": [f"The render took longer than {TIMEOUT} s and was stopped; the source movie is unchanged"],
                                            "examples": []})
     except Exception as e:  # report, never touch the source
         job.update(status="ошибка", error={"problems": [str(e)], "examples": []})
@@ -228,6 +219,52 @@ def _job(jid: str):
         job["stage"] = None
         STATE["active"] = None
         LOCK.release()
+
+
+STATES = {"в работе": "running", "готово": "done", "не применено": "not_applied", "ошибка": "error"}
+
+
+def _view(j: dict) -> dict:
+    """The job as the page sees it: English state and one short message next to the existing fields."""
+    out = dict(j)
+    st = STATES.get(j["status"], "running")
+    problems = (j.get("error") or {}).get("problems") or []
+    if st == "running":
+        msg = j.get("stage") or "Working"
+    elif st == "done":
+        msg = "Done"
+    else:
+        first = (problems[0] if problems else "").strip().splitlines()[0] if problems else ""
+        msg = ("Not applied: " if st == "not_applied" else "Failed: ") + first[:300]
+        if first.startswith("Not supported: "):
+            msg = "Not applied: " + first[len("Not supported: "):][:300]
+        if len(problems) > 1:
+            msg += f" (+{len(problems) - 1} more)"
+    out["state"], out["message"] = st, msg
+    out.setdefault("upscale", {"state": "idle"})
+    return out
+
+
+def _upscale(jid: str):
+    job, ctx = JOBS[jid], POSTCTX[jid]
+    outdir = ctx["outdir"]
+    try:
+        job["upscale"] = {"state": "working", "message": "Upscaling"}
+        res = post.run(outdir / "take.mp4", outdir, assets=ctx["assets"])  # never raises; the engine take is not touched
+        job["modern"] = res
+        if res["modern_mp4"]:
+            job["files"]["modern_mp4"] = f"/files/jobs/{jid}/{res['modern_mp4']}"
+            if res["poster"]:
+                job["files"]["poster"] = f"/files/jobs/{jid}/{res['poster']}"
+            if res["stills"]:
+                job["files"]["modern_stills"] = [f"/files/jobs/{jid}/{n}" for n in res["stills"]]
+            job["upscale"] = {"state": "done", "message": "Done"}
+        else:
+            job["upscale"] = {"state": "error", "message": "Upscale failed: " + "; ".join(res["notes"])[:200]}
+    except Exception as e:
+        job["upscale"] = {"state": "error", "message": f"Upscale failed: {e}"[:240]}
+    finally:
+        UPSCALE_LOCK.release()
 
 
 def prepare_original():
@@ -284,7 +321,7 @@ class H(BaseHTTPRequestHandler):
             j = JOBS.get(m.group(1))
             if j and j.get("stage"):
                 j["seconds"] = round(time.time() - j["t0"], 1)
-            return self._send(200 if j else 404, j or {"error": "нет такой задачи"})
+            return self._send(200 if j else 404, _view(j) if j else {"error": "No such job"})
         m = re.fullmatch(r"/files/(orig|jobs/[0-9a-f]{32})/(take\.mp4|second-take\.zip|take-modern\.mp4|take-modern-poster\.(?:webp|png|jpg)|take-modern-still-[23]\.(?:webp|png|jpg)|concept-[a-z0-9-]+\.(?:webp|png|jpg))", path)
         if m:
             f = WORK / m.group(1) / m.group(2)
@@ -295,22 +332,39 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, f.read_bytes(), ctype, extra)
         self._send(404, {"error": "not found"})
 
+    def _post_upscale(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        try:
+            jid = str(json.loads(self.rfile.read(min(n, 1000)) or b"{}").get("id", ""))
+        except json.JSONDecodeError:
+            return self._send(400, {"error": "Expected JSON"})
+        job = JOBS.get(jid)
+        if job is None or job.get("status") != "готово" or jid not in POSTCTX:
+            return self._send(409, {"error": "Shoot a take first"})
+        if (job.get("upscale") or {}).get("state") == "working" or not UPSCALE_LOCK.acquire(blocking=False):
+            return self._send(409, {"error": "An upscale is already running"})
+        job["upscale"] = {"state": "working", "message": "Upscaling"}
+        threading.Thread(target=_upscale, args=(jid,), daemon=True).start()
+        self._send(202, {"id": jid})
+
     def do_POST(self):
+        if self.path == "/api/upscale":
+            return self._post_upscale()
         if self.path != "/api/take":
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length", "0"))
         if n > 4000:
-            return self._send(413, {"error": "слишком длинная команда"})
+            return self._send(413, {"error": "The script is too long"})
         try:
             command = str(json.loads(self.rfile.read(n) or b"{}").get("command", "")).strip()[:4000]  # script (textarea); API field stays "command"
         except json.JSONDecodeError:
-            return self._send(400, {"error": "ожидается JSON"})
+            return self._send(400, {"error": "Expected JSON"})
         if not command:
-            return self._send(400, {"error": "пустая команда"})
+            return self._send(400, {"error": "The script is empty"})
         if not LOCK.acquire(blocking=False):  # one render at a time; no queue
-            return self._send(409, {"error": "движок занят другим дублем, повторите после завершения", **self._busy()})
+            return self._send(409, {"error": "The engine is busy with another take. Try again in a moment.", **self._busy()})
         jid = uuid.uuid4().hex
-        JOBS[jid] = {"id": jid, "command": command, "status": "в работе", "stage": "в очереди", "t0": time.time()}
+        JOBS[jid] = {"id": jid, "command": command, "status": "в работе", "stage": "Queued", "t0": time.time()}
         STATE["active"] = jid
         threading.Thread(target=_job, args=(jid,), daemon=True).start()
         self._send(202, {"id": jid})
@@ -319,7 +373,7 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     for name, v in (("SECONDTAKE_EXE", EXE), ("SECONDTAKE_SOURCE", SOURCE), ("SECONDTAKE_CONTENT", CONTENT)):
         if not v or not Path(v).exists():
-            raise SystemExit(f"нужен {name}")
+            raise SystemExit(f"{name} is required")
     WORK.mkdir(parents=True, exist_ok=True)
     t = time.time()
     ORIGINAL = prepare_original()

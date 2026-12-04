@@ -181,3 +181,10 @@ def test_actions_after_approach_or_hide_happen_in_place_so_the_story_continues()
     track = {f: (6 - 0.5 * (f - 1), 0.0, 2.0) for f in range(1, 46)}
     ys = {f: v[1] for f, v in predict(track, ops(B("approach", CUBE, POST), B("hop", CUBE)).ops).items()}
     assert max(ys.values()) == pytest.approx(1.6) and ys[45] == 0
+
+
+def test_hide_then_freeze_is_one_pause_not_two():
+    # live run: "уйди за столб и замри там на полторы секунды" came back as hide + freeze(1.5); it must equal the verified take
+    p = ops(B("hide", CUBE, POST), B("freeze", CUBE, duration_s=D("1.5")))
+    assert p.ops == ["move:0:0:2:-1:0:0:-4", "wait:0:0:13:9"]
+    assert ops(B("hide", CUBE, POST), B("leave", CUBE, POST)).ops[:2] == ["move:0:0:2:-1:0:0:-4", "wait:0:0:13:6"]   # a plain follow-up keeps 1 s hidden

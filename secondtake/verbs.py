@@ -15,6 +15,7 @@ from secondtake.plan import Manifest, Obstacle, Actor, seconds_to_frames
 
 VERBS = ("walk", "approach", "leave", "hide", "freeze", "peek", "hop", "rise", "land", "turn", "shrink", "grow", "lie")
 MAX_VERB_BEATS = 8
+OWN_PAUSE = ("freeze", "peek", "hop", "rise", "land")   # verbs that pause the actor in place by themselves
 NEEDS_TARGET = ("approach", "leave", "hide", "peek")
 
 
@@ -147,6 +148,8 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 n = seconds_to_frames(b.duration_s, fps)
             elif i == last_idx:
                 n = last - at                    # last action: stay hidden to the end
+            elif i + 1 <= last_idx and beats[i + 1].verb in OWN_PAUSE:
+                n = 0                            # the next action stands still itself (freeze, peek, hop ...): no extra hold
             else:
                 n = seconds_to_frames(Decimal(str(marks.get("hold_seconds", 1.0))), fps)
             n = min(n, last - at)

@@ -153,3 +153,4 @@
     Из страницы убраны: русские тексты, примеры, «как поняли», параметры/ops, provenance, сетка «оригинал и дубль», миниатюры концепта,
     полоса ключевых кадров. Кадры 2 и 3 Muse по умолчанию не делаются (`SECONDTAKE_MODERN_STILLS=1`, только постер плеера).
     Скрины: `.kiro/decisions/img/ui-english-*`.
+37. Проверка по CI (demo-e2e run 47276207834, bkgd-e2e run 47276207541, английский сценарий «The hare walks behind the post and freezes there for one and a half seconds»): `state=done`, ops `move…` + `wait…:9`, assets in_engine, центр стены пустой (кадр `.kiro/decisions/img/A-take-frame-no-painted-tree.png`), Upscale за 13 с (`how=composite`, постер Muse `A-upscale-poster.webp`); для «Make the cube red and let it jump» сообщение страницы: «Not applied: color change and jumping are not supported».

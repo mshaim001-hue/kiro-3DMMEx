@@ -169,3 +169,15 @@ def test_prompt_and_schema_list_all_verbs_and_the_soft_policy():
     item = nlu.RESPONSE_FORMAT["json_schema"]["schema"]["properties"]["beats"]["items"]
     assert item["properties"]["verb"]["enum"] == list(VERBS)
     assert nlu.numbers_in("hops twice") == {D(2)} and nlu.numbers_in("hops three times") == {D(3)}
+
+
+def test_actions_after_approach_or_hide_happen_in_place_so_the_story_continues():
+    # live model run: "ran to the tree, hopped and hid": the hop must not carry the actor past the post
+    p = ops(B("approach", CUBE, POST), B("hop", CUBE), B("hide", CUBE, POST))
+    assert p.ops == ["wait:0:0:10:4", "move:0:0:10:14:0:0.8:0", "move:0:0:11:13:0:0.8:0", "move:0:0:14:-1:0:0:-4", "wait:0:0:17:28"]
+    assert p.notes == []
+    p = ops(B("hide", CUBE, POST, duration_s=D(1)), B("hop", CUBE))
+    assert p.ops[2:] == ["wait:0:0:19:4", "move:0:0:19:23:0:0.8:0", "move:0:0:20:22:0:0.8:0"]
+    track = {f: (6 - 0.5 * (f - 1), 0.0, 2.0) for f in range(1, 46)}
+    ys = {f: v[1] for f, v in predict(track, ops(B("approach", CUBE, POST), B("hop", CUBE)).ops).items()}
+    assert max(ys.values()) == pytest.approx(1.6) and ys[45] == 0

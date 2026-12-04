@@ -43,6 +43,7 @@ class _State:
         self.cursor = actor.first_frame     # frame of the original take the actor is at
         self.shift = 0                      # frames inserted by earlier pauses of this actor
         self.behind = False                 # hidden at the post (held there)
+        self.holding = False                # standing still (after approach / hide): hop, rise, land then happen in place
         self.lift = 0.0                     # height gained by "rise"
         self.scale = 1.0
         self.turned = 0.0
@@ -98,6 +99,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
         cur = st.cursor
         verb = b.verb
         if verb == "walk":
+            st.holding = False
             if b.duration_s is not None:
                 st.cursor = cur + seconds_to_frames(b.duration_s, fps)
             out.applied.append("walk: the actor follows its route")
@@ -107,6 +109,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 skip(i, b, "the actor is already past the post")
                 continue
             st.cursor = af
+            st.holding = True
             out.applied.append(f"approach: walk until next to the {ob.name} (frame {af})")
             if i == last_idx:                    # last action: stay there
                 at = edit(af)
@@ -122,6 +125,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 continue
             out.ops.append(f"move:{S}:{A}:{f}:-1:{_fmt(dx)}:{_fmt(dy)}:{_fmt(dz)}")
             st.behind = False
+            st.holding = False
             out.applied.append(f"leave: move away from the {ob.name}")
         elif verb == "hide":
             pf = ob.pass_frame
@@ -150,6 +154,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 out.ops.append(f"wait:{S}:{A}:{at}:{n}")
                 st.shift += n
             st.behind = True
+            st.holding = True
             out.applied.append(f"hide: go behind the {ob.name} and stay there")
         elif verb == "freeze":
             n = seconds_to_frames(Decimal(str(b.duration_s)) if b.duration_s is not None
@@ -186,40 +191,51 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
             h = float(marks.get("hop_height", 1.6))
             hf = int(marks.get("hop_frames", 4))
             f = max(edit(cur), first + 1)
+
+            def in_place(n: int) -> bool:
+                """Standing still (after approach / hide): the action takes n extra frames at this spot, as a pause."""
+                if not st.holding:
+                    return True
+                if f + n > last:
+                    return False
+                out.ops.append(f"wait:{S}:{A}:{f}:{n}")
+                st.shift += n
+                return True
             if verb == "hop":
                 count = max(1, min(3, int(_num(b.amount, 1))))
-                height = h
+                if not op_ok(f, f + hf * count) or not in_place(hf * count):
+                    skip(i, b, "no time left in the scene")
+                    continue
                 for k in range(count):
-                    f = max(edit(st.cursor), first + 1)
-                    if not op_ok(f, f + hf):
-                        skip(i, b, "no time left in the scene" if k == 0 else "no time left for another hop")
-                        break
-                    out.ops.append(f"move:{S}:{A}:{f}:{f + hf}:0:{_fmt(height / 2)}:0")
-                    out.ops.append(f"move:{S}:{A}:{f + 1}:{f + hf - 1}:0:{_fmt(height / 2)}:0")
-                    st.cursor = f - st.shift + hf          # the next hop starts where this one ends (no overlap)
+                    g = f + k * hf
+                    out.ops.append(f"move:{S}:{A}:{g}:{g + hf}:0:{_fmt(h / 2)}:0")
+                    out.ops.append(f"move:{S}:{A}:{g + 1}:{g + hf - 1}:0:{_fmt(h / 2)}:0")
+                if not st.holding:
+                    st.cursor = f - st.shift + hf * count   # walking on: the next action starts where the last hop ended
                 out.applied.append(f"hop x{count}")
             elif verb == "rise":
-                height = _num(b.amount, float(marks.get("rise_height", 3.0)))
-                height = max(0.5, min(5.0, height))
-                if not op_ok(f, f + 4):
+                height = max(0.5, min(5.0, _num(b.amount, float(marks.get("rise_height", 3.0)))))
+                if not op_ok(f, f + 5) or not in_place(5):
                     skip(i, b, "no time left in the scene")
                     continue
                 for k in range(3):
                     out.ops.append(f"move:{S}:{A}:{f + 2 * k}:-1:0:{_fmt(round(height / 3, 3))}:0")
                 st.lift += height
-                st.cursor = f - st.shift + 5
+                if not st.holding:
+                    st.cursor = f - st.shift + 5
                 out.applied.append(f"rise by {height:g}")
             else:  # land
                 if st.lift <= 0:
                     skip(i, b, "the actor is already on the ground")
                     continue
-                if not op_ok(f, f + 4):
+                if not op_ok(f, f + 5) or not in_place(5):
                     skip(i, b, "no time left in the scene")
                     continue
                 for k in range(3):
                     out.ops.append(f"move:{S}:{A}:{f + 2 * k}:-1:0:{_fmt(round(-st.lift / 3, 3))}:0")
                 st.lift = 0.0
-                st.cursor = f - st.shift + 5
+                if not st.holding:
+                    st.cursor = f - st.shift + 5
                 out.applied.append("land")
         elif verb == "turn":
             deg = _num(b.amount, float(marks.get("turn_degrees", 180)))

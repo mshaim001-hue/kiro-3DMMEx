@@ -8,8 +8,9 @@ class STDIO;
 //   SECONDTAKE_EDIT=<ops>           ';'-separated ops (S = scene index, A = actor index in roll call):
 //        move:S:A:F1:F2:dx:dy:dz      offset actor A's route by (dx,dy,dz) from frame F1, undo at F2
 //        wait:S:A:F:N               actor A stands still from frame F for N frames
-//        rotate:S:A:F1:F2:xa:ya:za  rotate actor A (degrees, x then y then z) from F1; F2 >= 0 undoes it at F2, F2 < 0 keeps it
-//        pull:S:A:F1:F2:sx:sy:sz    scale actor A by (sx,sy,sz) (0.2..5) from F1; F2 >= 0 undoes it at F2, F2 < 0 keeps it
+//        rotate:S:A:F1:F2:xa:ya:za  rotate actor A (degrees, x then y then z) from F1; F2 >= 0 undoes it at F2, F2 < 0
+//        keeps it pull:S:A:F1:F2:sx:sy:sz    scale actor A by (sx,sy,sz) (0.2..5) from F1; F2 >= 0 undoes it at F2, F2
+//        < 0 keeps it
 //   SECONDTAKE_OUT=<file.3mm>       save the edited movie here (never over the source)
 bool SecondTakeRun(STDIO *pstdio, int32_t *plwExit);
 // Own content build / new movie / background dump (src/studio/secondtake_content.cpp)

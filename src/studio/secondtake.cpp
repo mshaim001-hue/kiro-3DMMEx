@@ -53,8 +53,8 @@ static bool _FDumpEvents(PMVIE pmvie, const char *pszPath)
                     c = '|';
             RC rc;
             ptbox->GetRcInspect(&rc);
-            fprintf(pf, "tbox %d frames %d %d rect %d %d %d %d text \"%s\"\n", (int)itbox, (int)nfrmFirst, (int)nfrmLast,
-                    (int)rc.xpLeft, (int)rc.ypTop, (int)rc.Dxp(), (int)rc.Dyp(), text.c_str());
+            fprintf(pf, "tbox %d frames %d %d rect %d %d %d %d text \"%s\"\n", (int)itbox, (int)nfrmFirst,
+                    (int)nfrmLast, (int)rc.xpLeft, (int)rc.ypTop, (int)rc.Dxp(), (int)rc.Dyp(), text.c_str());
         }
         PGL pgl = pscen->PglRollCall();
         for (int32_t iactr = 0; pgl != pvNil && iactr < pgl->IvMac(); iactr++)
@@ -199,7 +199,8 @@ static bool _FApplyOp(PMVIE pmvie, const std::string &op)
     }
     if (v[0] == "pull" && v.size() == 7)
     {
-        // pull:S:A:F1:F2:sx:sy:sz  scale actor A by (sx,sy,sz) from frame F1; F2 >= 0 undoes it at F2 (1/s), F2 < 0 keeps it.
+        // pull:S:A:F1:F2:sx:sy:sz  scale actor A by (sx,sy,sz) from frame F1; F2 >= 0 undoes it at F2 (1/s), F2 < 0
+        // keeps it.
         int32_t iactr = atoi(v[1].c_str()), f1 = atoi(v[2].c_str()), f2 = atoi(v[3].c_str());
         double sx = atof(v[4].c_str()), sy = atof(v[5].c_str()), sz = atof(v[6].c_str());
         PACTR pactr = _PactrIndex(pscen, iactr);
@@ -286,7 +287,8 @@ static bool _FTrack(PMVIE pmvie, const char *pszSpec, const char *pszPath)
         }
         BRS xr, yr, zr;
         pactr->GetXyzWorldInspect(&xr, &yr, &zr);
-        fprintf(pf, "pos %d %.4f %.4f %.4f\n", (int)nfrm, BrScalarToFloat(xr), BrScalarToFloat(yr), BrScalarToFloat(zr));
+        fprintf(pf, "pos %d %.4f %.4f %.4f\n", (int)nfrm, BrScalarToFloat(xr), BrScalarToFloat(yr),
+                BrScalarToFloat(zr));
     }
     fclose(pf);
     return true;

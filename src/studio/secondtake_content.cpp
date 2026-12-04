@@ -7,16 +7,15 @@
    SECONDTAKE_DUMP_BKGD=<file>       dump CAM + raw ZBMP of the current camera of scene 0
    SECONDTAKE_BKGD_BMP=<file.bmp>    with SECONDTAKE_BUILD: paint the wall pixels (not the column) from this 8-bit
                                      uncompressed 544x306 BMP whose pixels are indices of the engine palette
-                                     (secondtake/art.py writes it). The column, its z-buffer and the camera are unchanged.
-                                     A bad file fails the build; the caller then falls back to the flat wall.
-   SECONDTAKE_ACTOR_BMP=<file.bmp>   with SECONDTAKE_BUILD: the cube template gets a texture instead of the solid colour:
-                                     an 8-bit uncompressed BMP (side a power of two, palette = engine palette; secondtake/art.py
-                                     writes it) mapped on every face of the same cube (24 vertices with UVs, same size and
-                                     position, so motion and occlusion are unchanged). A bad file fails the build.
-   SECONDTAKE_ACTOR_SHAPE=billboard  with SECONDTAKE_ACTOR_BMP: instead of the cube, a flat sprite facing the camera (4 x 4
-                                     world units, bottom centre on the route point). Palette index 0 of the BMP is transparent,
-                                     so a cut-out character shows as its own silhouette. The z-buffer still hides it behind
-                                     the column. Default (unset or "cube"): the textured cube above. */
+                                     (secondtake/art.py writes it). The column, its z-buffer and the camera are
+   unchanged. A bad file fails the build; the caller then falls back to the flat wall. SECONDTAKE_ACTOR_BMP=<file.bmp>
+   with SECONDTAKE_BUILD: the cube template gets a texture instead of the solid colour: an 8-bit uncompressed BMP (side
+   a power of two, palette = engine palette; secondtake/art.py writes it) mapped on every face of the same cube (24
+   vertices with UVs, same size and position, so motion and occlusion are unchanged). A bad file fails the build.
+   SECONDTAKE_ACTOR_SHAPE=billboard  with SECONDTAKE_ACTOR_BMP: instead of the cube, a flat sprite facing the camera (4
+   x 4 world units, bottom centre on the route point). Palette index 0 of the BMP is transparent, so a cut-out character
+   shows as its own silhouette. The z-buffer still hides it behind the column. Default (unset or "cube"): the textured
+   cube above. */
 #include "studio.h"
 #include "secondtake.h"
 #include <cmath>
@@ -98,8 +97,8 @@ static int32_t _IclrNearest(int32_t r, int32_t g, int32_t b)
     {
         CLR clr;
         pglclr->Get(i, &clr);
-        int32_t dd = (clr.bRed - r) * (clr.bRed - r) + (clr.bGreen - g) * (clr.bGreen - g) +
-                     (clr.bBlue - b) * (clr.bBlue - b);
+        int32_t dd =
+            (clr.bRed - r) * (clr.bRed - r) + (clr.bGreen - g) * (clr.bGreen - g) + (clr.bBlue - b) * (clr.bBlue - b);
         if (dd < dBest)
         {
             dBest = dd;
@@ -125,7 +124,10 @@ static bool _FLoadWallBmp(const char *psz, int32_t dxp, int32_t dyp, uint8_t bFa
     fclose(pf);
     if (fOk)
     {
-        auto u32 = [&](int o) { return (uint32_t)pb[o] | ((uint32_t)pb[o + 1] << 8) | ((uint32_t)pb[o + 2] << 16) | ((uint32_t)pb[o + 3] << 24); };
+        auto u32 = [&](int o) {
+            return (uint32_t)pb[o] | ((uint32_t)pb[o + 1] << 8) | ((uint32_t)pb[o + 2] << 16) |
+                   ((uint32_t)pb[o + 3] << 24);
+        };
         int32_t w = (int32_t)u32(18), h = (int32_t)u32(22);
         int32_t ah = h < 0 ? -h : h;
         uint32_t off = u32(10);
@@ -245,8 +247,8 @@ static bool _FBuildBkgd(PCFL pcfl, int32_t cnoBkgd, int32_t lwZMode, const char 
         if (!FAllocPv((void **)&prgbWall, s.dxp * s.dyp, fmemClear, mprNormal) ||
             !_FLoadWallBmp(pszWallBmp, s.dxp, s.dyp, bWall, prgbWall))
         {
-            fprintf(stderr, "secondtake: SECONDTAKE_BKGD_BMP unusable (need 8-bit uncompressed %dx%d BMP)\n", (int)s.dxp,
-                    (int)s.dyp);
+            fprintf(stderr, "secondtake: SECONDTAKE_BKGD_BMP unusable (need 8-bit uncompressed %dx%d BMP)\n",
+                    (int)s.dxp, (int)s.dyp);
             return false;
         }
     }
@@ -285,8 +287,8 @@ static bool _FBuildBkgd(PCFL pcfl, int32_t cnoBkgd, int32_t lwZMode, const char 
     if (!pzbmp->FWrite(pcfl, kctgZbmp, &cno) || !pcfl->FAdoptChild(kctgCam, cnoCam, kctgZbmp, cno, 0))
         return false;
     ReleasePpo(&pzbmp);
-    fprintf(stderr, "secondtake: bkgd 0x%x '%s' zmode %d wall=%d column=%d columnpx=%d\n", (unsigned)cnoBkgd,
-            pszName, (int)lwZMode, bWall, bColumn, (int)cColumn);
+    fprintf(stderr, "secondtake: bkgd 0x%x '%s' zmode %d wall=%d column=%d columnpx=%d\n", (unsigned)cnoBkgd, pszName,
+            (int)lwZMode, bWall, bColumn, (int)cColumn);
     return true;
 }
 
@@ -379,9 +381,10 @@ static PMODL _PmodlCubeTex(double r)
     }
     return MODL::PmodlNew(24, rgbrv, 12, rgbrf);
 }
-// Sprite facing the camera (+z), w x h world units, bottom centre at the origin, both sides, UV 0..0.999 (image row 0 on top).
-// Same construction as the cut-outs of secondtake_assemble.cpp. dyDrop lowers the sprite: the engine's perspective put the feet
-// of a 4-unit sprite about 0.5 unit above the floor line where the cube stood (CI run 47099282540), so the feet are put back on it.
+// Sprite facing the camera (+z), w x h world units, bottom centre at the origin, both sides, UV 0..0.999 (image row 0
+// on top). Same construction as the cut-outs of secondtake_assemble.cpp. dyDrop lowers the sprite: the engine's
+// perspective put the feet of a 4-unit sprite about 0.5 unit above the floor line where the cube stood (CI run
+// 47099282540), so the feet are put back on it.
 static PMODL _PmodlSprite(double w, double h, double dyDrop)
 {
     BRV rgbrv[4];
@@ -489,11 +492,13 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         stnTex.SetSz(pszActorBmp);
         PGL pglclrTex = GPT::PglclrGetPalette();
         if (fniTex.FBuildFromPath(&stnTex) && pglclrTex != pvNil)
-            pmtrl = MTRL::PmtrlNewFromBmp(&fniTex, fBillboard ? pvNil : pglclrTex); // billboard: indices as they are (0 = transparent)
+            pmtrl = MTRL::PmtrlNewFromBmp(
+                &fniTex, fBillboard ? pvNil : pglclrTex); // billboard: indices as they are (0 = transparent)
         ReleasePpo(&pglclrTex);
         if (pmtrl == pvNil)
         {
-            fprintf(stderr, "secondtake: SECONDTAKE_ACTOR_BMP unusable (need 8-bit uncompressed BMP, power-of-two sides)\n");
+            fprintf(stderr,
+                    "secondtake: SECONDTAKE_ACTOR_BMP unusable (need 8-bit uncompressed BMP, power-of-two sides)\n");
             return false;
         }
     }
@@ -504,7 +509,9 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     ReleasePpo(&pmtrl);
     // BMDL chid 0
-    PMODL pmodl = fBillboard ? _PmodlSprite(4.0, 4.0, 0.45) : pszActorBmp != nullptr ? _PmodlCubeTex(0.6) : _PmodlCube(0.6);
+    PMODL pmodl = fBillboard               ? _PmodlSprite(4.0, 4.0, 0.45)
+                  : pszActorBmp != nullptr ? _PmodlCubeTex(0.6)
+                                           : _PmodlCube(0.6);
     if (pmodl == pvNil)
         return false;
     // MODL::FWrite copies in-memory br_face (pointer-sized material field) while MODL::_FInit reads
@@ -535,7 +542,8 @@ static bool _FBuildTmpl(PCFL pcfl, int32_t cnoTmpl)
         return false;
     ReleasePpo(&pgl);
     if (pszActorBmp != nullptr)
-        fprintf(stderr, "secondtake: actor texture applied from %s (%s)\n", pszActorBmp, fBillboard ? "billboard" : "cube");
+        fprintf(stderr, "secondtake: actor texture applied from %s (%s)\n", pszActorBmp,
+                fBillboard ? "billboard" : "cube");
     fprintf(stderr, "secondtake: tmpl 0x%x built\n", (unsigned)cnoTmpl);
     return true;
 }
@@ -625,7 +633,8 @@ static bool _FNewMovie(PMCC pmcc, const char *pszSpec, const char *pszOut)
     // Place at start point, then record nfrm steps.
     BRS xr, yr, zr;
     pactr->GetXyzWorldInspect(&xr, &yr, &zr);
-    fprintf(stderr, "secondtake: placed at %.3f %.3f %.3f\n", BrScalarToFloat(xr), BrScalarToFloat(yr), BrScalarToFloat(zr));
+    fprintf(stderr, "secondtake: placed at %.3f %.3f %.3f\n", BrScalarToFloat(xr), BrScalarToFloat(yr),
+            BrScalarToFloat(zr));
     bool fMoved;
     fOk = pactr->FMoveRoute(BrsSub(BrFloatToScalar(x0), xr), rZero, BrsSub(BrFloatToScalar(z0), zr), &fMoved,
                             fmafEntireSubrte);

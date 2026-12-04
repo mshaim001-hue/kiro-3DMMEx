@@ -42,6 +42,9 @@ class Obstacle:
     peek_offsets: dict = field(default_factory=dict)
     # Frame at which the actor's original path passes the obstacle (default pause point "behind it").
     pass_frame: Optional[int] = None
+    # Scene marks for the spatial verbs (measured on the scene, like behind_offset): approach_frame (route frame next to the
+    # obstacle), away_offset (dx, dy, dz for "leave"), peek_dx (sideways step that shows the actor beside the obstacle).
+    marks: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -54,6 +57,9 @@ class Manifest:
     # Last frame of the scene (fixed length) and last frame in which the actor still moves.
     scene_last_frame: Optional[int] = None
     motion_end_frame: Optional[int] = None
+    # Scene-level marks: hop_height, hop_frames, rise_height, turn_degrees, shrink_factor, grow_factor, lie_degrees,
+    # lie_flatten, peek_seconds, hold_seconds.
+    marks: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -100,6 +106,7 @@ class Report:
     ops: list
     applied: list  # human-readable lines: what will change
     warnings: list
+    notes: list = field(default_factory=list)  # short English "skipped ..." lines shown next to a finished take
 
 
 def _fmt_dec(v) -> str:
@@ -227,6 +234,8 @@ def predict(track: Track, ops: list[str]) -> Track:
             prev = dict(out)
             out = {fr: (prev[fr] if fr <= f else prev[f] if fr <= f + n else prev.get(fr - n))
                    for fr in prev}
+        elif kind in ("rotate", "pull"):
+            continue   # orientation and size do not move the actor's route point
         else:
             raise ValueError(op)
     return out
@@ -241,6 +250,8 @@ class ScriptPlan:
     # "said": str, "slot": str, "remapped": bool}. Names outside the catalogue map to the first actor / first
     # occlusion-verified obstacle; the engine only ever sees slot names.
     mapping: tuple = ()
+    verbs: tuple = ()   # tuple[VerbBeat, ...]: the live schema (see secondtake/verbs.py); beats stays empty then
+    notes: tuple = ()   # short English notes about clauses the model dropped
 
 
 def _span(op: str, actor: Actor) -> tuple[int, int]:
@@ -273,6 +284,15 @@ def plan_script(script: ScriptPlan, manifest: Manifest) -> Report:
     script order; ops of later beats are moved by the frames earlier waits of that actor inserted (see predict).
     Raises EditError listing the problems of all beats; nothing is partially applied."""
     ex = supported_examples(manifest)
+    if script.verbs:
+        from secondtake.verbs import plan_verbs, MAX_VERB_BEATS
+        if len(script.verbs) > MAX_VERB_BEATS:
+            raise EditError([f"The script has {len(script.verbs)} actions; one take supports at most {MAX_VERB_BEATS}"], ex)
+        vp = plan_verbs(list(script.verbs), manifest)
+        notes = list(script.notes) + vp.notes
+        if not vp.ops and not any(v.verb == "walk" for v in script.verbs):
+            raise EditError(vp.notes or ["The script has no supported action"], ex)
+        return Report(vp.ops, vp.applied, vp.warnings, notes)
     beats = script.beats
     if not beats:
         raise EditError(["The script has no supported action"], ex)

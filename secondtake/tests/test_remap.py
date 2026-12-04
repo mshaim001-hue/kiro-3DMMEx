@@ -68,4 +68,4 @@ def test_out_of_vocabulary_action_is_still_refused():
 
 def test_prompt_tells_model_that_other_names_are_fine():
     p = nlu._prompt("x", CFG)
-    assert "заяц" in p and "не отказ" in p
+    assert "hare" in p and "the scene maps it to its actor and post" in p

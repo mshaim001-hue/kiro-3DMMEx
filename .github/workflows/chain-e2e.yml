@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/script-muse-pipeline]
-    paths: ['.github/workflows/chain-e2e.yml', 'scripts/chain-check.py', 'secondtake/plan.py']
+    paths: ['.github/workflows/chain-e2e.yml', 'scripts/chain-check.py', 'scripts/ops-visual-check.py', 'secondtake/verbs.py', 'src/studio/secondtake.cpp', 'secondtake/plan.py']
 jobs:
   chain:
     runs-on: ubuntu-latest
@@ -70,6 +70,48 @@ jobs:
           done < out/chains.tsv
           sha256sum -c out/front.sha256
           exit $fail
+      - name: Spatial verbs on the engine (move / wait / rotate / pull)
+        run: |
+          EXE=dist/sdl-debug/3dmovie; export SECONDTAKE_TRACK=0:0
+          python3 - <<'PY'
+          from decimal import Decimal as D
+          from secondtake.scene import load
+          from secondtake.verbs import VerbBeat as B, plan_verbs
+          M, _ = load("own_column")
+          cases = {
+            "V1-hare-story": [B("approach", "куб", "колонна"), B("freeze", "куб"), B("hide", "куб", "колонна")],
+            "V2-hop-twice": [B("hop", "куб", amount=D(2))],
+            "V3-turn-45": [B("turn", "куб", amount=D(45))],
+            "V4-shrink": [B("shrink", "куб")],
+            "V5-lie": [B("lie", "куб")],
+          }
+          with open("out/verbs.tsv", "w") as f:
+              for name, beats in cases.items():
+                  p = plan_verbs(beats, M); print(name, p.ops, p.notes); f.write(f"{name}\t{';'.join(p.ops)}\n")
+              # raw ops with an undo: the engine must put things back exactly
+              f.write("V6-rotate-undo\trotate:0:0:10:20:0:90:0\n")
+              f.write("V7-pull-undo\tpull:0:0:10:20:0.5:0.5:0.5\n")
+          PY
+          fail=0
+          while IFS=$'\t' read -r name ops; do
+            echo "=== $name: $ops"
+            scripts/secondtake-take.sh "$EXE" out/front.3mm "$ops" "out/v-$name" > "out/v-$name.log" 2>&1 || { echo "engine failed"; tail -15 "out/v-$name.log"; fail=1; continue; }
+            grep -E "^frames=|secondtake: (rotate|pull|move|wait)" "out/v-$name.log" | head -8
+          done < out/verbs.tsv
+          echo "--- positions follow predict() (move / wait; rotate and pull do not move the route point)"
+          while IFS=$'\t' read -r name ops; do
+            python3 scripts/chain-check.py out/orig/events.txt "out/v-$name/events.txt" "$ops" || fail=1
+          done < out/verbs.tsv
+          echo "--- what the eye sees"
+          F=out/orig/frames
+          python3 scripts/ops-visual-check.py $F out/v-V3-turn-45/frames same:1:1 differ:3:20 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V4-shrink/frames same:1:1 area:3:20:0.15:0.40 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V5-lie/frames differ:3:20 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V6-rotate-undo/frames same:1:9 differ:11:19 same:21:45 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V7-pull-undo/frames same:1:9 area:11:19:0.15:0.40 same:21:45 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V2-hop-twice/frames differ:3:9 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V1-hare-story/frames same:1:9 differ:12:30 || fail=1
+          exit $fail
       - name: Modern post on a real take (ffmpeg only, no key)
         run: |
           env -u MODEL_API_KEY python3 - <<'PY'
@@ -109,3 +151,6 @@ jobs:
             out/t-*/events.txt
             out/t-*/take.mp4
             out/t-*/take-modern.mp4
+            out/verbs.tsv
+            out/v-*.log
+            out/v-*/take.mp4

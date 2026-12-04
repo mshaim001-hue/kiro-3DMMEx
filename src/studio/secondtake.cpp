@@ -172,6 +172,52 @@ static bool _FApplyOp(PMVIE pmvie, const std::string &op)
                 v[5].c_str(), v[6].c_str());
         return true;
     }
+    if (v[0] == "rotate" && v.size() == 7)
+    {
+        // rotate:S:A:F1:F2:xa:ya:za  (degrees) rotate actor A from frame F1; F2 >= 0 undoes it at F2, F2 < 0 keeps it.
+        int32_t iactr = atoi(v[1].c_str()), f1 = atoi(v[2].c_str()), f2 = atoi(v[3].c_str());
+        double xa = atof(v[4].c_str()), ya = atof(v[5].c_str()), za = atof(v[6].c_str());
+        PACTR pactr = _PactrIndex(pscen, iactr);
+        if (pactr == pvNil || (f2 >= 0 && f2 <= f1))
+            return false;
+        pscen->SelectActr(pactr);
+        if (!_FGoto(pscen, f1) || !pactr->FRotate(BR_ANGLE_DEG(xa), BR_ANGLE_DEG(ya), BR_ANGLE_DEG(za), fTrue))
+            return false;
+        if (f2 >= 0)
+        {
+            // FRotate applies x, then y, then z (rotations do not commute): undo with separate calls z, y, x.
+            if (!_FGoto(pscen, f2))
+                return false;
+            if ((za != 0 && !pactr->FRotate(BR_ANGLE_DEG(0), BR_ANGLE_DEG(0), BR_ANGLE_DEG(-za), fTrue)) ||
+                (ya != 0 && !pactr->FRotate(BR_ANGLE_DEG(0), BR_ANGLE_DEG(-ya), BR_ANGLE_DEG(0), fTrue)) ||
+                (xa != 0 && !pactr->FRotate(BR_ANGLE_DEG(-xa), BR_ANGLE_DEG(0), BR_ANGLE_DEG(0), fTrue)))
+                return false;
+        }
+        fprintf(stderr, "secondtake: rotate actor %d [%d,%d) by %s %s %s degrees\n", (int)iactr, (int)f1, (int)f2,
+                v[4].c_str(), v[5].c_str(), v[6].c_str());
+        return true;
+    }
+    if (v[0] == "pull" && v.size() == 7)
+    {
+        // pull:S:A:F1:F2:sx:sy:sz  scale actor A by (sx,sy,sz) from frame F1; F2 >= 0 undoes it at F2 (1/s), F2 < 0 keeps it.
+        int32_t iactr = atoi(v[1].c_str()), f1 = atoi(v[2].c_str()), f2 = atoi(v[3].c_str());
+        double sx = atof(v[4].c_str()), sy = atof(v[5].c_str()), sz = atof(v[6].c_str());
+        PACTR pactr = _PactrIndex(pscen, iactr);
+        if (pactr == pvNil || (f2 >= 0 && f2 <= f1) || sx < 0.2 || sy < 0.2 || sz < 0.2 || sx > 5 || sy > 5 || sz > 5)
+            return false;
+        pscen->SelectActr(pactr);
+        if (!_FGoto(pscen, f1) || !pactr->FPull(BrFloatToScalar(sx), BrFloatToScalar(sy), BrFloatToScalar(sz)))
+            return false;
+        if (f2 >= 0)
+        {
+            if (!_FGoto(pscen, f2) ||
+                !pactr->FPull(BrFloatToScalar(1.0 / sx), BrFloatToScalar(1.0 / sy), BrFloatToScalar(1.0 / sz)))
+                return false;
+        }
+        fprintf(stderr, "secondtake: pull actor %d [%d,%d) by %s %s %s\n", (int)iactr, (int)f1, (int)f2, v[4].c_str(),
+                v[5].c_str(), v[6].c_str());
+        return true;
+    }
     if (v[0] == "wait" && v.size() == 4)
     {
         int32_t iactr = atoi(v[1].c_str()), f = atoi(v[2].c_str()), n = atoi(v[3].c_str());

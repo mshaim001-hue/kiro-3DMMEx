@@ -61,7 +61,7 @@ $('shoot').onclick = async () => {
       const j = await getJob();
       if (j.state === 'running') { say(j.message); await sleep(1000); continue; }
       if (j.state === 'done') {
-        say('');
+        say(j.note || '');
         $('v1').src = j.files.mp4 + '?t=' + Date.now();
         $('dl1').href = j.files.mp4 + '?download=1';
         $('take').hidden = false; $('up').disabled = false;

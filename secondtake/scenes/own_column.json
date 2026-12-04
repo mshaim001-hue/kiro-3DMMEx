@@ -50,7 +50,26 @@
       ],
       "peek_offsets": {},
       "pass_frame": 13,
-      "verified_by": "прогон 46483954201: behind.3mm кадр 12 куб скрыт, кадр 14 видна левая кромка"
+      "verified_by": "прогон 46483954201: behind.3mm кадр 12 куб скрыт, кадр 14 видна левая кромка",
+      "approach_frame": 10,
+      "away_offset": [
+        1.5,
+        0.0,
+        3.0
+      ],
+      "peek_dx": 0.9
     }
-  ]
+  ],
+  "marks": {
+    "hop_height": 1.6,
+    "hop_frames": 4,
+    "rise_height": 3.0,
+    "turn_degrees": 180,
+    "shrink_factor": 0.5,
+    "grow_factor": 1.6,
+    "lie_degrees": 90,
+    "lie_flatten": 0.75,
+    "peek_seconds": 0.75,
+    "hold_seconds": 1.0
+  }
 }

@@ -143,7 +143,8 @@ def _job(jid: str):
         except EditError as e:
             job.update(status="не применено", error={"problems": e.problems, "examples": e.examples})
             return
-        job.update(ops=rep.ops, applied=rep.applied, warnings=rep.warnings)
+        job.update(ops=rep.ops, applied=rep.applied, warnings=rep.warnings, note=" ".join(rep.notes)[:300],
+                   verbs=[{k: (str(v) if v is not None else None) for k, v in b.__dict__.items()} for b in script.verbs])
         labels = {m["kind"]: m["said"] for m in script.mapping if m["remapped"]}
         job["labels"] = labels
         box = {}

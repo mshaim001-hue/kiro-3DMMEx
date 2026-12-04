@@ -113,12 +113,12 @@ def test_numbers_are_grounded_across_the_whole_text():
 
 def test_schema_and_prompt_describe_beats():
     schema = nlu.RESPONSE_FORMAT["json_schema"]["schema"]
-    assert schema["required"] == ["supported", "beats", "unsupported_reason"]
+    assert schema["required"] == ["supported", "beats", "dropped", "unsupported_reason"]
     item = schema["properties"]["beats"]["items"]
     assert item["additionalProperties"] is False and set(item["required"]) == set(item["properties"])
     assert "$ref" not in json.dumps(schema)  # recursive schemas are rejected by the API
     p = nlu._prompt("x", CFG)
-    assert "beats" in p and f"Не больше {MAX_BEATS} битов" in p
+    assert "beats" in p and "at most 8" in p and "approach" in p and "hide" in p
 
 
 def test_split_behind_and_pause_is_merged_into_one_beat():

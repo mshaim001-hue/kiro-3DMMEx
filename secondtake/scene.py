@@ -13,10 +13,12 @@ def load(scene_id: str) -> tuple[Manifest, dict]:
     cfg = json.loads((SCENES / f"{scene_id}.json").read_text(encoding="utf-8"))
     actors = tuple(Actor(a["name"], a["scene"], a["index"], a["first_frame"], a["last_frame"]) for a in cfg["actors"])
     obstacles = tuple(Obstacle(o["name"], o["occlusion_verified"], tuple(o.get("behind_offset", (0, 0, 0))),
-                               {k: tuple(v) for k, v in o.get("peek_offsets", {}).items()}, o.get("pass_frame"))
+                               {k: tuple(v) for k, v in o.get("peek_offsets", {}).items()}, o.get("pass_frame"),
+                               {k: o[k] for k in ("approach_frame", "away_offset", "peek_dx") if k in o})
                       for o in cfg.get("obstacles", []))
     m = Manifest(movie=cfg["movie_spec"], camera=cfg["camera"], actors=actors, obstacles=obstacles, fps=cfg["fps"],
-                 scene_last_frame=cfg.get("scene_last_frame"), motion_end_frame=cfg.get("motion_end_frame"))
+                 scene_last_frame=cfg.get("scene_last_frame"), motion_end_frame=cfg.get("motion_end_frame"),
+                 marks=dict(cfg.get("marks", {})))
     return m, cfg
 
 

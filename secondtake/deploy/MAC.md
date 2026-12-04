@@ -1,9 +1,10 @@
 # Second Take на Mac (в том числе гостевая сессия)
 **После `git pull` (образ v0.13.0: конструктор дублей (до 3 действий), Shoot, Render «как Pixar»): `bash secondtake/deploy/recover.sh --quick-tunnel`; адрес trycloudflare сменится, обновите `public-url.txt`.**
-Render: по умолчанию перерисовывается каждый 2-й кадр дубля (23 вызова Muse Image на Render, несколько минут). Переменная `SECONDTAKE_RENDER_MAX_CALLS` (2-30) задаёт число вызовов: 12 = каждый 4-й кадр (дешевле, ступенчатее), 30 = ещё плотнее. Задать до запуска: `export SECONDTAKE_RENDER_MAX_CALLS=12` (или другое число), затем `bash secondtake/deploy/recover.sh ...`; `up.sh` передаёт её в контейнер по имени.
+## Render (настройка)
+По умолчанию перерисовывается каждый 2-й кадр дубля (23 вызова Muse Image на Render, несколько минут). Переменная `SECONDTAKE_RENDER_MAX_CALLS` (2-30) задаёт число вызовов: 12 = каждый 4-й кадр (дешевле, ступенчатее), 30 = ещё плотнее. Задать до запуска: `export SECONDTAKE_RENDER_MAX_CALLS=12` (или другое число), затем `bash secondtake/deploy/recover.sh ...`; `up.sh` передаёт её в контейнер по имени.
 ## Коротко: поднять демо для судей (один URL, один рендер за раз)
-Состояние: **на Mac не гонялось** (на машине разработки нет Docker). Образ `v0.13.0` собран и проверен в CI (`publish-image`, run 47426710378, amd64 + arm64), цепочки правок на
-движке проверены в CI (`chain-e2e`). Чек-лист:
+Состояние: `recover.sh --quick-tunnel` на Mac уже запускали (адрес в `public-url.txt`). Образ `v0.13.0` собран и проверен в CI (`publish-image`, run 47426710378, amd64 + arm64), цепочки правок на
+движке и Render проверены в CI (`chain-e2e`, `demo-e2e`). На машине разработки Docker нет. Чек-лист:
 1. Docker Desktop запущен (см. ниже, что настроить заранее).
 2. Ключ Meta API: `export MODEL_API_KEY=...` или скрипт спросит его один раз и сохранит в `~/.secondtake/model-api-key`
    (права 600, вне репозитория; в git не попадает).

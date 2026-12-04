@@ -24,7 +24,7 @@ for note in "$@"; do i=$((i+1))
 import json, sys
 j = json.load(open(sys.argv[1]))
 print(f"--- {j['command']}\n status: {j['status']}")
-for k in ("state", "message", "upscale", "ops", "error", "source_unchanged", "labels", "assets", "modern"):
+for k in ("state", "message", "note", "upscale", "ops", "error", "source_unchanged", "labels", "assets", "modern"):
     if k in j: print(f" {k}: {json.dumps(j[k], ensure_ascii=False)}")
 if "render" in j: print(f" render: {j['render']['frames']} frames in {j['render']['seconds']} s")
 if "track" in j:

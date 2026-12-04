@@ -6,7 +6,7 @@ on:
     inputs:
       notes:
         description: "'|'-separated director's notes"
-        default: "Пусть куб пройдёт за колонной и замрёт там на полторы секунды. Начало оставь как есть.|The cube goes behind the post and freezes there for 2.25 seconds.|The hare walks behind the post and freezes there for one and a half seconds.|Make the cube red and let it jump"
+        default: "Пусть куб пройдёт за колонной и замрёт там на полторы секунды. Начало оставь как есть.|заяц подошёл к дереву, постоял, спрятался за дерево|The hare hops twice and turns around, then lies down.|Заяц побежал к дереву и спрятался. Потом громко запел.|Make the cube red and let it jump"
 jobs:
   e2e:
     runs-on: ubuntu-latest

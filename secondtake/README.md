@@ -3,6 +3,13 @@
 A director's note in plain language becomes checked scene parameters; 3DMMEx (a source port of Microsoft
 3D Movie Maker, https://github.com/benstone/3DMMEx) edits the project, saves a new .3mm and renders the next take.
 
+## Actions (spatial pack)
+The model maps free text (English or Russian, any wording) onto 13 verbs: walk, approach, leave, hide, freeze, peek, hop, rise, land, turn,
+shrink, grow, lie. `secondtake/verbs.py` turns them into engine ops (`move`, `wait`, `rotate`, `pull`); scene marks (heights, angles, the frame
+next to the post) live in `scenes/own_column.json`. Clauses the list cannot do (running fast, colours, sounds) are dropped with a short note next to
+the take; the rest of the script still applies. Example: «заяц подошёл к дереву, постоял, спрятался за дерево» becomes approach, freeze, hide.
+Not supported: a second actor, real 3DMM animation clips, the camera. Muse only styles the pictures.
+
 ## The page
 English and minimal: title, script box, one hint line, **Shoot**, then the engine take (retro, what 3D Movie Maker drew). **Upscale**
 (enabled once a take exists) builds the modern version from that take's frames, wall picture and concept art, without a new engine

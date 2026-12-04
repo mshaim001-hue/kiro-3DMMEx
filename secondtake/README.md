@@ -60,7 +60,7 @@ The image builds 3DMMEx, our own scene content (src/studio/secondtake_content.cp
 pipeline opens (secondtake/deploy/bootstrap.sh). No Microsoft sample movies or scene content, no Microsoft core fonts.
 `deploy/recover.sh` asks for the key once (hidden input) and keeps it in `~/.secondtake/model-api-key` (mode 600, outside the repository).
 ## Public demo through a tunnel (Mac)
-See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.12.0` from `deploy/image.lock`;
+See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.13.0` from `deploy/image.lock`;
 **do not use `--build` on the campus network: apt fails with Hash Sum mismatch**; it asks once for the GHCR token, the Meta key and the
 Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.
 No domain: `bash secondtake/deploy/recover.sh --quick-tunnel` starts a cloudflared Quick Tunnel and prints a temporary

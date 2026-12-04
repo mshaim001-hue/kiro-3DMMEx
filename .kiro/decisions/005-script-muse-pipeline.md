@@ -206,3 +206,6 @@
     Проверка: demo-e2e run https://github.com/mshaim001-hue/kiro-3DMMEx/actions/runs/47344251872 (hop 2 -> approach 2 -> hide 3): 23 из 23 кадров, видео 1280x720, 30 к/с, 7,5 с.
     Разница соседних кадров выходного видео: медиана 0 внутри удержаний, всплески только на резах (16 резов с разницей > 2, остальное <= 2); плавного перетекания нет.
     Файлы: `.kiro/decisions/img/builder/v2-pixar-1.2.png` (hop), `v2-pixar-4.0.png` (у столба), парные `v2-retro-*`, `v2-pixar-cut-contact.png` (6 подряд кадров на резе).
+44. Образ v0.13.0 опубликован: publish-image run https://github.com/mshaim001-hue/kiro-3DMMEx/actions/runs/47426710378 (amd64 + arm64 + manifest + verify, success),
+    `ghcr.io/mshaim001-hue/second-take:v0.13.0@sha256:b773d315378557322643d5525f80fac64d0b74059f66e3dab088490b975492a7`, собран на `44279c6`. Состав: Render каждый 2-й кадр (23 вызова), удержание и рез без перетекания, предыдущий
+    перерисованный кадр как опора непрерывности, конструктор дублей. `image.lock` обновлён (с v0.12.0). Старые теги остаются в GHCR.

@@ -1,2 +1,2 @@
-# Second Take image used by recover.sh (publish-image run 47338765771, v0.12.0: amd64 + arm64; verb builder UI + Pixar Render (every 4th frame), fixed wall/hare assets, structured beats API; verified offline)
-ghcr.io/mshaim001-hue/second-take:v0.12.0@sha256:6ee1715ce48cafe56e324fd2b63022f115a60ba6a78d0b16cabeadfb6db21b8e
+# Second Take image used by recover.sh (publish-image run 47426710378, v0.13.0: amd64 + arm64; every-2nd-frame Pixar Render, hold/cut (no cross-fade), prev-frame continuity, verb builder; verified offline)
+ghcr.io/mshaim001-hue/second-take:v0.13.0@sha256:b773d315378557322643d5525f80fac64d0b74059f66e3dab088490b975492a7

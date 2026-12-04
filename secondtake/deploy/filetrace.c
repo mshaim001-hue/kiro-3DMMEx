@@ -32,14 +32,86 @@ static void logp2(const char *kind, const char *p)
 }
 
 #define logp(p) logp2(__func__, p)
-#define NEXT(name) static __typeof__(name) *real_##name; if (!real_##name) real_##name = dlsym(RTLD_NEXT, #name)
+#define NEXT(name)                                                                                                     \
+    static __typeof__(name) *real_##name;                                                                              \
+    if (!real_##name)                                                                                                  \
+    real_##name = dlsym(RTLD_NEXT, #name)
 
-int open(const char *p, int f, ...) { NEXT(open); mode_t m = 0; if (f & O_CREAT) { va_list a; va_start(a, f); m = va_arg(a, int); va_end(a); } logp(p); return real_open(p, f, m); }
-int open64(const char *p, int f, ...) { NEXT(open64); mode_t m = 0; if (f & O_CREAT) { va_list a; va_start(a, f); m = va_arg(a, int); va_end(a); } logp(p); return real_open64(p, f, m); }
-int openat(int d, const char *p, int f, ...) { NEXT(openat); mode_t m = 0; if (f & O_CREAT) { va_list a; va_start(a, f); m = va_arg(a, int); va_end(a); } logp(p); return real_openat(d, p, f, m); }
-FILE *fopen(const char *p, const char *m) { NEXT(fopen); logp(p); return real_fopen(p, m); }
-FILE *fopen64(const char *p, const char *m) { NEXT(fopen64); logp(p); return real_fopen64(p, m); }
-int stat(const char *p, struct stat *s) { NEXT(stat); logp(p); return real_stat(p, s); }
-int lstat(const char *p, struct stat *s) { NEXT(lstat); logp(p); return real_lstat(p, s); }
-int access(const char *p, int m) { NEXT(access); logp(p); return real_access(p, m); }
-DIR *opendir(const char *p) { NEXT(opendir); logp(p); return real_opendir(p); }
+int open(const char *p, int f, ...)
+{
+    NEXT(open);
+    mode_t m = 0;
+    if (f & O_CREAT)
+    {
+        va_list a;
+        va_start(a, f);
+        m = va_arg(a, int);
+        va_end(a);
+    }
+    logp(p);
+    return real_open(p, f, m);
+}
+int open64(const char *p, int f, ...)
+{
+    NEXT(open64);
+    mode_t m = 0;
+    if (f & O_CREAT)
+    {
+        va_list a;
+        va_start(a, f);
+        m = va_arg(a, int);
+        va_end(a);
+    }
+    logp(p);
+    return real_open64(p, f, m);
+}
+int openat(int d, const char *p, int f, ...)
+{
+    NEXT(openat);
+    mode_t m = 0;
+    if (f & O_CREAT)
+    {
+        va_list a;
+        va_start(a, f);
+        m = va_arg(a, int);
+        va_end(a);
+    }
+    logp(p);
+    return real_openat(d, p, f, m);
+}
+FILE *fopen(const char *p, const char *m)
+{
+    NEXT(fopen);
+    logp(p);
+    return real_fopen(p, m);
+}
+FILE *fopen64(const char *p, const char *m)
+{
+    NEXT(fopen64);
+    logp(p);
+    return real_fopen64(p, m);
+}
+int stat(const char *p, struct stat *s)
+{
+    NEXT(stat);
+    logp(p);
+    return real_stat(p, s);
+}
+int lstat(const char *p, struct stat *s)
+{
+    NEXT(lstat);
+    logp(p);
+    return real_lstat(p, s);
+}
+int access(const char *p, int m)
+{
+    NEXT(access);
+    logp(p);
+    return real_access(p, m);
+}
+DIR *opendir(const char *p)
+{
+    NEXT(opendir);
+    logp(p);
+    return real_opendir(p);
+}

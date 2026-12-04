@@ -83,7 +83,8 @@ static bool _FBkgdFromBmp(PCFL pcfl, CNO cno, const std::string &bmp, const std:
     bdsf.bo = kboCur;
     bdsf.osk = koskCur;
     bdsf.tagSnd.sid = ksidInvalid;
-    fOk = fOk && pcfl->FAddPv(&bdsf, SIZEOF(bdsf), kctgBds, &cnoT) && pcfl->FAdoptChild(kctgBkgd, cno, kctgBds, cnoT, 0);
+    fOk =
+        fOk && pcfl->FAddPv(&bdsf, SIZEOF(bdsf), kctgBds, &cnoT) && pcfl->FAdoptChild(kctgBkgd, cno, kctgBds, cnoT, 0);
     PGL pglPal = GPT::PglclrGetPalette();
     fOk = fOk && pglPal != pvNil && _FAddGlA(pcfl, pglPal, kctgColorTable, &cnoT) &&
           pcfl->FAdoptChild(kctgBkgd, cno, kctgColorTable, cnoT, 0);

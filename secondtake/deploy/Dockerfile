@@ -2,7 +2,8 @@
 #   docker build -f secondtake/deploy/Dockerfile -t secondtake .
 # Stage 1 builds 3DMMEx, our own content and the source movie, and records (strace) which engine files the
 # full pipeline actually opens. Stage 2 contains only those files: no Microsoft sample movies or scene
-# content (bkgds/tmpls/...), no Microsoft core fonts.
+# content (bkgds/tmpls/...), no Microsoft core fonts. No local LLM: the key is passed at run time
+#   docker run -e MODEL_API_KEY ... (never baked into the image).
 FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends g++ cmake ninja-build git ca-certificates \
@@ -17,23 +18,15 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends libsdl2-2.0-0 libsdl2-ttf-2.0-0 \
       libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgtk-3-0t64 libfontconfig1 xvfb xauth ffmpeg \
-      python3 fonts-dejavu-core ca-certificates curl zstd \
+      python3 fonts-dejavu-core ca-certificates curl \
       libsndfile1 libsamplerate0 libpulse0 libasound2t64 libunwind8 libdw1t64 libmp3lame0 libmpg123-0t64 \
       libopus0 libvorbisenc2 libflac12t64 libxss1 libdecor-0-0 && rm -rf /var/lib/apt/lists/*
-# CPU-only: drop the GPU runtimes the installer adds (several GB)
-RUN curl -fsSL https://ollama.com/install.sh | sh && \
-    find / -xdev -type d \( -name 'cuda_v*' -o -name 'rocm*' -o -name 'vulkan' \) -path '*ollama*' -prune -exec rm -rf {} + ; \
-    du -sh /usr/local/lib/ollama 2>/dev/null || true
-ARG LLM_MODEL=qwen2.5:7b
-ENV SECONDTAKE_LLM_MODEL=${LLM_MODEL} OLLAMA_MODELS=/opt/ollama
-RUN (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama pull ${LLM_MODEL} && mkdir -p /licenses && \
-    ollama show --license ${LLM_MODEL} > /licenses/model-${LLM_MODEL}-LICENSE.txt && \
-    curl -fsSL https://raw.githubusercontent.com/ollama/ollama/main/LICENSE -o /licenses/ollama-LICENSE.txt
+RUN mkdir -p /licenses
 COPY --from=build /opt/st /opt/st
 COPY LICENSE /licenses/3DMMEx-LICENSE.txt
 COPY THIRD_PARTY_LICENSES.txt /licenses/3DMMEx-THIRD_PARTY_LICENSES.txt
 LABEL org.opencontainers.image.source=https://github.com/mshaim001-hue/kiro-3DMMEx \
-      org.opencontainers.image.description="Second Take demo (3DMMEx engine + local LLM)"
+      org.opencontainers.image.description="Second Take demo (3DMMEx engine; text model via Meta API, MODEL_API_KEY at run time)"
 RUN if ldd /opt/st/dist/3dmovie | grep "not found"; then echo "missing shared libraries"; exit 1; fi
 WORKDIR /app
 COPY scripts/secondtake-take.sh scripts/

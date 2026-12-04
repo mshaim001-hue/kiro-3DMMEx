@@ -1,4 +1,5 @@
 """Grounding of model output against the note, and plan_report warnings, on the own scene config."""
+import json
 from decimal import Decimal
 
 import pytest
@@ -12,7 +13,9 @@ M, CFG = load("own_column")
 
 
 def fake(raw):
-    return lambda prompt: dict(raw)
+    return lambda prompt: json.loads(json.dumps(raw))
+def script(*beats):
+    return {"supported": True, "beats": list(beats), "unsupported_reason": None}
 
 
 def test_numbers_in():
@@ -22,15 +25,16 @@ def test_numbers_in():
 
 
 def test_unstated_numbers_dropped():
-    p, raw = nlu.parse("пройди за колонной", CFG, llm=fake({"supported": True, "actor": "куб", "behind": "колонной",
-                                                           "behind_to_s": 1.5, "keep_until_s": 1.5}))
+    sp, raw = nlu.parse("пройди за колонной", CFG, llm=fake(script({"actor": "куб", "behind": "колонной",
+                                                                    "behind_to_s": 1.5, "keep_until_s": 1.5})))
+    p = sp.beats[0]
     assert p.behind == "колонна" and p.behind_to_s is None and p.keep_until_s == 0
     assert set(raw["_dropped_unstated_numbers"]) == {"behind_to_s=1.5", "keep_until_s=1.5"}
 
 
 def test_unsupported_raises():
     with pytest.raises(nlu.Unsupported):
-        nlu.parse("сделай куб красным", CFG, llm=fake({"supported": False, "unsupported_reason": "цвет"}))
+        nlu.parse("сделай куб красным", CFG, llm=fake({"supported": False, "beats": [], "unsupported_reason": "цвет"}))
 
 
 @given(st.integers(1, 40))
@@ -60,5 +64,5 @@ def test_demo_ops_match_verified_takes():
 def test_stated_number_ignored_by_model_is_refused():
     with pytest.raises(nlu.Unsupported) as e:
         nlu.parse("пройди за колонной и замри на полторы секунды", CFG,
-                  llm=fake({"supported": True, "actor": "куб", "behind": "колонна"}))
-    assert "1,5" in e.value.reason
+                  llm=fake(script({"actor": "куб", "behind": "колонна"})))
+    assert "1.5" in e.value.reason

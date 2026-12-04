@@ -1,15 +1,13 @@
 name: publish-image
 # Build the Second Take image natively on amd64 and arm64, push it to GHCR under a fixed version, merge a
 # multi-arch manifest, then verify on a fresh runner (empty cache): pull by digest, run with no network,
-# model listed, one edit rendered. Write the digest into secondtake/deploy/image.lock by hand from the summary.
+# /healthz ready with a dummy key (no network), licenses present. Takes need the Meta API and are not run here. Write the digest into secondtake/deploy/image.lock by hand from the summary.
 on:
   workflow_dispatch:
     inputs:
       version:
         description: "image version tag, e.g. v0.2.0"
         required: true
-      model:
-        default: "qwen2.5:7b"
 permissions:
   contents: read
   packages: write
@@ -33,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: docker build --build-arg LLM_MODEL=${{ inputs.model }} -f secondtake/deploy/Dockerfile -t "$IMAGE:${{ inputs.version }}-${{ matrix.arch }}" .
+        run: docker build -f secondtake/deploy/Dockerfile -t "$IMAGE:${{ inputs.version }}-${{ matrix.arch }}" .
       - name: Push
         id: push
         run: |
@@ -70,12 +68,7 @@ jobs:
           ref="$IMAGE:${{ inputs.version }}@${{ needs.manifest.outputs.digest }}"
           t0=$(date +%s); docker pull -q "$ref"; echo "pull seconds: $(( $(date +%s) - t0 ))"
           docker image inspect "$ref" --format 'arch {{.Architecture}} size {{.Size}}'
-          docker run -d --name st --network none "$ref"
+          docker run -d --name st --network none -e MODEL_API_KEY=dummy-not-a-real-key "$ref"
           for i in $(seq 1 120); do docker exec st curl -fsS localhost:7860/healthz 2>/dev/null && break; sleep 1; done; echo
-          docker exec st ollama list
           docker exec st ls /licenses
-          id=$(docker exec st curl -fsS -X POST localhost:7860/api/take -H 'Content-Type: application/json' \
-               -d '{"command":"Куб, уйди за столб и постой за ним 2,25 секунды"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["id"])')
-          for i in $(seq 1 180); do s=$(docker exec st curl -fsS localhost:7860/api/job/$id); echo "$s" | grep -qE '"status": "(готово|не применено|ошибка)"' && break; sleep 1; done
-          echo "$s" | python3 -c 'import json,sys;j=json.load(sys.stdin);print(j["status"], j.get("applied"), j.get("error"), j.get("render"))'
-          docker exec st sh -c "curl -fsS -o /tmp/z.zip localhost:7860/files/jobs/$id/second-take.zip && python3 -m zipfile -l /tmp/z.zip"
+          docker exec st sh -c "! command -v ollama"

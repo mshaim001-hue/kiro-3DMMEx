@@ -75,7 +75,7 @@ def test_unknown_actor_and_unverified_obstacle_rejected():
     with pytest.raises(EditError) as e:
         plan(EditParams(actor="Fabrice the Rat", behind="лоток", behind_from_s=Decimal(1),
                         behind_to_s=Decimal(3)), JOG)
-    assert "не подтверждено" in e.value.problems[0]
+    assert "not verified" in e.value.problems[0]
     assert all("лоток" not in x for x in e.value.examples)
     with pytest.raises(EditError) as e:
         plan(EditParams(actor="Fabrice the Rat", behind="колонна", behind_from_s=Decimal(1),

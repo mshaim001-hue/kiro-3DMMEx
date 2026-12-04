@@ -3,8 +3,8 @@
 #   secondtake/deploy/up.sh [port]                      build the image from this checkout
 #   SECONDTAKE_IMAGE=<ref> secondtake/deploy/up.sh      pull a prebuilt image instead (see image.lock)
 #   SECONDTAKE_PULL=never                               never contact a registry (image must be loaded)
-#   SECONDTAKE_LLM_URL=http://host.docker.internal:11434  use the host's Ollama (Metal on macOS) instead of the
-#                                                       CPU-only Ollama inside the image
+#   MODEL_API_KEY=...                                   required for takes; passed to the container by name
+#   MODEL_API_BASE, MUSE_MODEL                          optional, passed through when set
 # The app port is bound to 127.0.0.1 only; the container joins the docker network "secondtake-net" so a
 # tunnel container can reach it as http://secondtake:7860. Re-running replaces the container (no duplicates).
 set -euo pipefail
@@ -24,13 +24,12 @@ fi
 "$DOCKER" network inspect secondtake-net >/dev/null 2>&1 || "$DOCKER" network create secondtake-net >/dev/null
 "$DOCKER" rm -f secondtake >/dev/null 2>&1 || true
 t0=$(date +%s)
-RUNARGS=(); CMD=()
-if [ -n "${SECONDTAKE_LLM_URL:-}" ]; then
-  RUNARGS=(-e "SECONDTAKE_LLM_URL=$SECONDTAKE_LLM_URL")
-  CMD=(sh -c 'mkdir -p /tmp/.config && cd /app && exec python3 -m secondtake.server')
-fi
+RUNARGS=()
+for v in MODEL_API_KEY MODEL_API_BASE MUSE_MODEL; do
+  [ -n "${!v:-}" ] && RUNARGS+=(-e "$v")   # name only: the value is not placed on the command line
+done
 "$DOCKER" run -d --pull "$PULL" --name secondtake --network secondtake-net --restart unless-stopped \
-  -p "127.0.0.1:$PORT:7860" ${RUNARGS[@]+"${RUNARGS[@]}"} "$IMAGE" ${CMD[@]+"${CMD[@]}"} >/dev/null
+  -p "127.0.0.1:$PORT:7860" ${RUNARGS[@]+"${RUNARGS[@]}"} "$IMAGE" >/dev/null
 # Docker Desktop on macOS accepts TCP on the published port before the app listens; without -m curl hangs.
 for i in $(seq 1 300); do
   if curl -fsS -m 3 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then

@@ -1,0 +1,156 @@
+name: chain-e2e
+# Multi-beat op chains on the real engine (own_column scene, no Meta API, no secrets). The op lists come from
+# secondtake.plan.plan_script, the same code the server uses; the engine output is compared with predict().
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/script-muse-pipeline]
+    paths: ['.github/workflows/chain-e2e.yml', 'scripts/chain-check.py', 'scripts/ops-visual-check.py', 'secondtake/verbs.py', 'src/studio/secondtake.cpp', 'secondtake/plan.py']
+jobs:
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SECONDTAKE_FONT_FALLBACK: "1"  # same as demo-e2e; avoids the slow Microsoft core fonts download
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ cmake ninja-build libsdl2-dev libsdl2-ttf-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgtk-3-dev \
+            libfontconfig-dev zenity xvfb ffmpeg fonts-dejavu-core
+          fc-cache -f
+          pip install -q pytest hypothesis
+      - name: Unit tests (offline)
+        run: python3 -m pytest -q secondtake/tests
+      - name: Build sdl-debug
+        run: |
+          cmake --preset sdl-debug
+          cmake --build build/sdl-debug --target install
+      - name: Own content and source movie (own_column)
+        run: |
+          EXE="$PWD/dist/sdl-debug/3dmovie"; CDIR="$PWD/dist/sdl-debug/Microsoft Kids/EXPANSIONS"; mkdir -p "$CDIR" out
+          SECONDTAKE_BUILD="$CDIR/secondtake.3cn" timeout 120 xvfb-run -a "$EXE" -A /tmp/secondtake-boot-does-not-exist.3mm 2>&1 | grep -E "secondtake|Assert"
+          SECONDTAKE_NEW="$(python3 -c 'import json;print(json.load(open("secondtake/scenes/own_column.json"))["movie_spec"])')" \
+            SECONDTAKE_OUT="$PWD/out/front.3mm" timeout 120 xvfb-run -a "$EXE" -A /tmp/secondtake-boot-does-not-exist.3mm 2>&1 | grep -E "secondtake|Assert"
+          sha256sum out/front.3mm | tee out/front.sha256
+      - name: Plan chains with plan_script
+        run: |
+          python3 - <<'PY'
+          from decimal import Decimal as D
+          from secondtake.plan import EditParams as E, ScriptPlan, plan_script
+          from secondtake.scene import load
+          M, _ = load("own_column")
+          chains = {
+            "A-smoke-wait-then-behind": [E("куб", pause_s=D(1), pause_at_s=D(1)), E("куб", behind="колонна", behind_from_s=D(4))],
+            "B-two-waits": [E("куб", pause_s=D(1), pause_at_s=D(1)), E("куб", pause_s=D(2), pause_at_s=D(4))],
+            "C-three-beats": [E("куб", behind="колонна", behind_from_s=D(1), behind_to_s=D(3)),
+                              E("куб", pause_s=D(1), pause_at_s=D(4)), E("куб", pause_s=D(1), pause_at_s=D(5))],
+          }
+          with open("out/chains.tsv", "w") as f:
+              for name, beats in chains.items():
+                  ops = plan_script(ScriptPlan(tuple(beats)), M).ops
+                  print(name, ops); f.write(f"{name}\t{';'.join(ops)}\n")
+          PY
+      - name: Run chains on the engine and compare with predict()
+        run: |
+          EXE=dist/sdl-debug/3dmovie; export SECONDTAKE_TRACK=0:0
+          scripts/secondtake-take.sh "$EXE" out/front.3mm "" out/orig | tee out/orig.log | tail -4
+          fail=0
+          while IFS=$'\t' read -r name ops; do
+            echo "=== $name: $ops"
+            scripts/secondtake-take.sh "$EXE" out/front.3mm "$ops" "out/t-$name" > "out/t-$name.log" 2>&1; rc=$?
+            grep -E "source sha256|^frames=|secondtake: saved" "out/t-$name.log"
+            echo "exit=$rc"; [ $rc -eq 0 ] || { fail=1; tail -20 "out/t-$name.log"; continue; }
+            test -s "out/t-$name/take.mp4" && test -s "out/t-$name/take.3mm" || { echo "no mp4/3mm"; fail=1; continue; }
+            n0=$(grep -o 'frames=[0-9]*' out/orig.log | head -1); n1=$(grep -o 'frames=[0-9]*' "out/t-$name.log" | head -1)
+            [ "$n0" = "$n1" ] || { echo "frame count differs: $n0 vs $n1"; fail=1; }
+            python3 scripts/chain-check.py out/orig/events.txt "out/t-$name/events.txt" "$ops" || fail=1
+          done < out/chains.tsv
+          sha256sum -c out/front.sha256
+          exit $fail
+      - name: Spatial verbs on the engine (move / wait / rotate / pull)
+        run: |
+          EXE=dist/sdl-debug/3dmovie; export SECONDTAKE_TRACK=0:0
+          python3 - <<'PY'
+          from decimal import Decimal as D
+          from secondtake.scene import load
+          from secondtake.verbs import VerbBeat as B, plan_verbs
+          M, _ = load("own_column")
+          cases = {
+            "V1-hare-story": [B("approach", "куб", "колонна"), B("freeze", "куб"), B("hide", "куб", "колонна")],
+            "V2-hop-twice": [B("hop", "куб", amount=D(2))],
+            "V3-turn-45": [B("turn", "куб", amount=D(45))],
+            "V4-shrink": [B("shrink", "куб")],
+            "V5-lie": [B("lie", "куб")],
+          }
+          with open("out/verbs.tsv", "w") as f:
+              for name, beats in cases.items():
+                  p = plan_verbs(beats, M); print(name, p.ops, p.notes); f.write(f"{name}\t{';'.join(p.ops)}\n")
+              # raw ops with an undo: the engine must put things back exactly
+              f.write("V6-rotate-undo\trotate:0:0:10:20:0:90:0\n")
+              f.write("V7-pull-undo\tpull:0:0:10:20:0.5:0.5:0.5\n")
+          PY
+          fail=0
+          while IFS=$'\t' read -r name ops; do
+            echo "=== $name: $ops"
+            scripts/secondtake-take.sh "$EXE" out/front.3mm "$ops" "out/v-$name" > "out/v-$name.log" 2>&1 || { echo "engine failed"; tail -15 "out/v-$name.log"; fail=1; continue; }
+            grep -E "^frames=|secondtake: (rotate|pull|move|wait)" "out/v-$name.log" | head -8
+          done < out/verbs.tsv
+          echo "--- positions follow predict() (move / wait; rotate and pull do not move the route point)"
+          while IFS=$'\t' read -r name ops; do
+            python3 scripts/chain-check.py out/orig/events.txt "out/v-$name/events.txt" "$ops" || fail=1
+          done < out/verbs.tsv
+          echo "--- what the eye sees"
+          F=out/orig/frames
+          python3 scripts/ops-visual-check.py $F out/v-V3-turn-45/frames same:1:1 differ:3:20 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V4-shrink/frames same:1:1 area:3:20:0.15:0.40 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V5-lie/frames differ:3:20 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V6-rotate-undo/frames same:1:9 differ:11:19 same:21:45 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V7-pull-undo/frames same:1:9 area:11:19:0.15:0.40 same:21:45 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V2-hop-twice/frames differ:3:9 || fail=1
+          python3 scripts/ops-visual-check.py $F out/v-V1-hare-story/frames same:1:9 differ:12:30 || fail=1
+          exit $fail
+      - name: Modern post on a real take (ffmpeg only, no key)
+        run: |
+          env -u MODEL_API_KEY python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          from secondtake import post
+          raw = Path("out/t-A-smoke-wait-then-behind/take.mp4")
+          res = post.run(raw, raw.parent)
+          print(res)
+          assert res["status"] == "ffmpeg only", res
+          def probe(p):
+              o = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+                  "-show_entries", "stream=width,height,r_frame_rate,nb_read_frames,codec_name", "-of", "json", str(p)])
+              return json.loads(o)["streams"][0]
+          a, b = probe(raw), probe(raw.parent / "take-modern.mp4")
+          print("raw   ", a); print("modern", b)
+          assert b["width"] == 2 * a["width"] and b["height"] == 2 * a["height"] and b["r_frame_rate"] == "30/1"
+          assert b["codec_name"] == "h264"
+          PY
+      - name: Diagnostic (not gating) - chain refused by the planner, run on the engine anyway
+        continue-on-error: true
+        run: |
+          # wait:..:43:6 ends at frame 49 > 45 (scene end). plan_script now refuses it; this records what the engine does.
+          SECONDTAKE_TRACK=0:0 timeout 150 scripts/secondtake-take.sh dist/sdl-debug/3dmovie out/front.3mm \
+            "move:0:0:7:19:0:0:-4;wait:0:0:25:6;wait:0:0:43:6" out/t-diag-beyond-scene > out/diag.log 2>&1
+          echo "diag exit=$? (124 = hang/timeout)"; tail -3 out/diag.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chain-e2e
+          retention-days: 14
+          path: |
+            out/*.log
+            out/chains.tsv
+            out/front.sha256
+            out/orig/events.txt
+            out/t-*/events.txt
+            out/t-*/take.mp4
+            out/t-*/take-modern.mp4
+            out/verbs.tsv
+            out/v-*.log
+            out/v-*/take.mp4

@@ -80,7 +80,7 @@ Modern view: when the wall picture is in the engine, `take-modern.mp4` is a comp
 plus three key frames redrawn by Muse Image from the concept art); they are not engine frames and the page says so.
 
 ## Public demo through a tunnel (Mac)
-See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.11.0`;
+See `deploy/MAC.md`. Short version: `git pull; bash secondtake/deploy/recover.sh` (pulls the pinned image `v0.12.0`;
 **do not use `--build` on the campus network: apt fails with Hash Sum mismatch**; it asks once for the GHCR token, the Meta key and the Cloudflare tunnel token, hidden input), then write the public URL into `deploy/public-url.txt`.
 No domain: `bash secondtake/deploy/recover.sh --quick-tunnel` starts a cloudflared Quick Tunnel and prints a temporary `https://….trycloudflare.com` address (no token needed).
 One render at a time (a second visitor sees «движок занят»). Not run on a Mac yet; CI covers the image and the engine.

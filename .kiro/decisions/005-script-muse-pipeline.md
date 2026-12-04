@@ -192,3 +192,7 @@
     12 вызовов, 12 перерисованных кадров, take-modern.mp4 1280x720, 30 к/с, 7,5 с (как дубль). Первый прогон 47336060341: Muse Image ответил 404 «model not found»
     (известный временный сбой), Render честно написал «Render failed: ...», дубль не пострадал. Кадры в `.kiro/decisions/img/builder/real-*`; скриншоты страницы
     (1-3, desktop и mobile) сняты на стенде с готовыми видео.
+42. Образ v0.12.0 опубликован: publish-image run https://github.com/mshaim001-hue/kiro-3DMMEx/actions/runs/47338765771 (amd64 + arm64 + manifest + verify, success),
+    `ghcr.io/mshaim001-hue/second-take:v0.12.0@sha256:6ee1715ce48cafe56e324fd2b63022f115a60ba6a78d0b16cabeadfb6db21b8e`, собран на `f8c2782` (ветка `feat/verb-builder-pixar`, в main не влита). Состав: конструктор дублей (до 3 строк
+    «Hare + действие + секунды»), `POST /api/take` с `beats`, Render «как Pixar» (`/api/render`, каждый 4-й кадр, 12 вызовов Muse Image), стена и заяц Muse делаются
+    один раз, шрифты с сервера. `image.lock` обновлён. Старые теги остаются в GHCR.

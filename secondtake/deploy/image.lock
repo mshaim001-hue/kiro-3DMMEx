@@ -1,2 +1,2 @@
-# Second Take image used by recover.sh (publish-image run 47311522972, v0.11.0: amd64 + arm64; spatial action pack (13 verbs, rotate/pull), soft-map, empty-centre wall, English UI, Upscale; verified offline)
-ghcr.io/mshaim001-hue/second-take:v0.11.0@sha256:c4663e53e5bcba7514596e837589bc45b00bd70d25c54fcb540e5fdc21999bf8
+# Second Take image used by recover.sh (publish-image run 47338765771, v0.12.0: amd64 + arm64; verb builder UI + Pixar Render (every 4th frame), fixed wall/hare assets, structured beats API; verified offline)
+ghcr.io/mshaim001-hue/second-take:v0.12.0@sha256:6ee1715ce48cafe56e324fd2b63022f115a60ba6a78d0b16cabeadfb6db21b8e

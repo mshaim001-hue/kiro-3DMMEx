@@ -1,7 +1,8 @@
 # Second Take на Mac (в том числе гостевая сессия)
-**После `git pull` (образ v0.11.0: 13 глаголов действий, мягкое отображение сценария, пустой центр стены, английская страница, Upscale): `bash secondtake/deploy/recover.sh --quick-tunnel`; адрес trycloudflare сменится, обновите `public-url.txt`.**
+**После `git pull` (образ v0.12.0: конструктор дублей (до 3 действий из списка), Render «как Pixar» (каждый 4-й кадр), стена и заяц делаются один раз, API `beats`): `bash secondtake/deploy/recover.sh --quick-tunnel`; адрес trycloudflare сменится, обновите `public-url.txt`.**
+Плавнее Render: переменная `SECONDTAKE_RENDER_MAX_CALLS=20` (по умолчанию 12 вызовов Muse Image на Render; больше кадров = плавнее, но дороже и дольше).
 ## Коротко: поднять демо для судей (один URL, один рендер за раз)
-Состояние: **на Mac не гонялось** (на машине разработки нет Docker). Образ `v0.11.0` собран и проверен в CI (`publish-image`, run 47311522972, amd64 + arm64), цепочки правок на
+Состояние: **на Mac не гонялось** (на машине разработки нет Docker). Образ `v0.12.0` собран и проверен в CI (`publish-image`, run 47338765771, amd64 + arm64), цепочки правок на
 движке проверены в CI (`chain-e2e`). Чек-лист:
 1. Docker Desktop запущен (см. ниже, что настроить заранее).
 2. Ключ Meta API: `export MODEL_API_KEY=...` или скрипт спросит его один раз и сохранит в `~/.secondtake/model-api-key`
@@ -9,7 +10,7 @@
 3. Токен именованного Cloudflare Tunnel: скрипт спросит и сохранит в `~/.secondtake/tunnel-token`.
 4. **На учебной сети только pull, не `--build`.** Сборка на Mac тянет пакеты через apt и падает с `Hash Sum mismatch`
    (прокси сети портит пакеты). Образ уже собран в CI: `git pull`, затем `bash secondtake/deploy/recover.sh`.
-   Скрипт скачает закреплённый в `image.lock` образ `v0.11.0` (пакет GHCR приватный: скрипт сам спросит GitHub-токен
+   Скрипт скачает закреплённый в `image.lock` образ `v0.12.0` (пакет GHCR приватный: скрипт сам спросит GitHub-токен
    с правом `read:packages`, ввод скрыт), спросит ключ Meta и токен туннеля (скрытый ввод), поднимет приложение
    на `127.0.0.1:8080`, запустит cloudflared и проверит публичный `/healthz`.
    **Нет домена и токена Cloudflare:** `bash secondtake/deploy/recover.sh --quick-tunnel` (после того же pull образа, не `--build`).

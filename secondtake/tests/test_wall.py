@@ -226,13 +226,12 @@ def test_cutout_bmp_rejects_an_implausible_cutout(tmp_path, monkeypatch):
 
 
 def test_prompts_follow_the_decided_wording():
-    bg, ac = assets.prompts({"actor": "заяц"}, "Заяц уходит за столб")   # «столб» is the column: no label, empty centre
-    assert "16:9" in bg and "no small noise" in bg and "peach and golden sky" in bg
-    assert "no pole, no tree" in bg and "middle of the picture simple and open" in bg and "no visible panel" in bg
+    bg, ac = assets.prompts({"actor": "заяц"}, "Заяц уходит за столб")
+    assert "16:9" in bg and "no small noise" in bg and "peach and golden sky" in bg and "horizon line runs exactly" in bg
+    assert "NO pole" in bg and "plain open ground and sky" in bg and "no visible panel or band" in bg
     assert "strip" not in bg   # a literal strip made the model paint a visible band
-    assert "One single character" in ac and "white background" in ac and "no text" in ac and "заяц" in ac
-    bg2, _ = assets.prompts({"actor": "заяц", "object": "дерево"}, "Заяц уходит за дерево")
-    assert "In the exact centre stands one tall thin дерево" in bg2 and "no pole" not in bg2   # a named object is honoured
+    assert "столб" not in bg   # tall-object words are removed from the story part
+    assert "One single character" in ac and "white background" in ac and "no text" in ac and "заяц" in ac and "thin dark outline" in ac
 
 
 def test_cutout_stands_on_the_floor():

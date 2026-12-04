@@ -44,6 +44,7 @@ jobs:
       - name: Server and notes
         env:
           MODEL_API_KEY: ${{ secrets.MODEL_API_KEY }}
+          NOTES_IN: ${{ inputs.notes }}   # through the environment: a JSON note with quotes must not be pasted into the script text
           SECONDTAKE_HEADLESS: "1"   # as in the Docker image (palette in secondtake/data/engine.palette is a headless dump)
           HOME: /tmp
         run: |
@@ -52,7 +53,7 @@ jobs:
           (python3 -m secondtake.server > out/server.log 2>&1 &)
           for i in $(seq 1 120); do curl -sf localhost:8080/api/scene >/dev/null && break; sleep 2; done
           cat out/server.log
-          IFS='|' read -ra NOTES <<< "${{ inputs.notes }}"
+          IFS='|' read -ra NOTES <<< "$NOTES_IN"
           scripts/demo-e2e.sh http://localhost:8080 out/e2e "${NOTES[@]}"
           sha256sum -c out/front.sha256
       - uses: actions/upload-artifact@v4

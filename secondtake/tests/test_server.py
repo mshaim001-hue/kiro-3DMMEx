@@ -255,17 +255,90 @@ def test_page_is_minimal_english_in_the_agreed_order():
     html = (Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8")
     assert not re.search("[а-яА-Я]", html)                                   # no Russian anywhere in the page
     body = html[html.index("<body>"):html.index("<script>")]
-    order = ["<h1>Second Take</h1>", "<textarea", "Describe the take in plain English. Names like hare or tree are remapped to the "
-             "scene’s actor and post.", ">Shoot</button>", 'id="v1"', ">Upscale</button>", 'id="v2"']
+    order = ['aria-label="Second Take"', "Script a take with actions and timing.", 'id="beats"', ">Shoot</button>", 'id="status"',
+             'id="v1"', ">Render</button>", 'id="v2"']
     pos = [body.index(x) for x in order]
     assert pos == sorted(pos)
-    for gone in ("how we understood", "Как поняли", "provenance", "concept", "poster-strip", "<ul", "<pre", "ZIP", "orig"):
+    for gone in ("<textarea", "how we understood", "Как поняли", "provenance", "concept", "poster-strip", "<ul", "<pre", "ZIP", "orig",
+                 "Upscale", "ops"):
         assert gone not in body
-    assert 'id="modern" hidden' in body and 'id="take" hidden' in body        # nothing but the form until a take exists
-    assert "api/upscale" in html and html.count("fetch('/api/take'") == 0     # the take goes through post(), upscale is separate
-
-
+    assert 'id="modern" hidden' in body and 'id="take" hidden' in body        # nothing but the builder until a take exists
+    assert 'id="render" type="button" disabled' in body                       # Render needs a finished take
+    assert "api/render" in html and "api/upscale" not in html
+    for v in ("walk", "approach", "leave", "hide", "freeze", "peek", "hop", "rise", "land", "turn", "shrink", "grow", "lie"):
+        assert f"'{v}'" in html                                               # the page offers exactly the verbs of verbs.py
+    from secondtake.verbs import VERBS
+    assert re.search(r"const VERBS = \[(.*?)\]", html).group(1).replace("'", "").replace(" ", "").split(",") == list(VERBS)
 def test_index_is_served(srv):
     server, base, src = srv
     page = urllib.request.urlopen(base + "/").read().decode()
-    assert "<h1>Second Take</h1>" in page
+    assert 'aria-label="Second Take"' in page
+def post_json(base, path, body):
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+BEATS = {"beats": [{"verb": "hop", "duration_s": 2}, {"verb": "approach", "duration_s": 2}, {"verb": "hide", "duration_s": 3}]}
+def test_structured_beats_shoot_without_the_text_model(srv, monkeypatch):
+    server, base, src = srv
+    monkeypatch.setattr(server.nlu, "parse", lambda *a: (_ for _ in ()).throw(AssertionError("the text model must not be used")))
+    code, b = post_json(base, "/api/take", BEATS)
+    assert code == 202
+    j = wait(base, b["id"])
+    assert j["status"] == "готово" and j["state"] == "done" and j["source_unchanged"]
+    assert j["command"] == "Hare: hop 2 s, approach 2 s, hide 3 s"
+    assert j["ops"][0] == "wait:0:0:2:12" and j["labels"] == {"actor": "hare"}
+    assert j["note"] == "Some of the take did not fit in 7.5 s and was trimmed."   # hide 3 s is cut by the fixed 7.5 s take
+def test_bad_beats_are_refused_with_one_short_message(srv):
+    server, base, src = srv
+    for body, msg in (({"beats": []}, "Add at least one beat"), ({"beats": BEATS["beats"] * 2}, "at most 3"),
+                      ({"beats": [{"verb": "dance", "duration_s": 1}]}, "Unknown action"),
+                      ({"beats": [{"verb": "hop", "duration_s": 9}]}, "1 to 5")):
+        code, r = post_json(base, "/api/take", body)
+        assert code == 400 and msg in r["error"], (body, r)
+    assert post_json(base, "/api/take", ["x"])[0] == 400
+def test_render_needs_a_take_then_runs_once_and_publishes_the_files(srv, monkeypatch):
+    server, base, src = srv
+    assert post_json(base, "/api/render", {"id": "0" * 32})[0] == 409
+    code, b = post_json(base, "/api/take", BEATS)
+    wait(base, b["id"])
+    seen = []
+    def fake_render(outdir, refs=(), fps=6, progress=lambda d, t: None, **kw):
+        seen.append((outdir.name, fps)); progress(3, 12); time.sleep(0.4)
+        (outdir / "take-modern.mp4").write_bytes(b"PIXAR"); (outdir / "take-modern-poster.png").write_bytes(b"P")
+        return {"calls": 12, "step": 4, "frames": 45, "restyled": 12, "failed": []}
+    monkeypatch.setattr(server.pixar, "render", fake_render)
+    assert post_json(base, "/api/render", {"id": b["id"]})[0] == 202
+    assert post_json(base, "/api/render", {"id": b["id"]})[0] == 409                  # one render at a time
+    for _ in range(50):
+        j = json.loads(urllib.request.urlopen(f"{base}/api/job/{b['id']}").read())
+        if j["pixar"]["state"] in ("done", "error"):
+            break
+        time.sleep(0.1)
+    assert j["pixar"]["state"] == "done" and j["pixar"]["info"]["step"] == 4 and seen == [(b["id"], 6)]
+    assert urllib.request.urlopen(base + j["files"]["modern_mp4"]).read() == b"PIXAR"
+    assert j["files"]["poster"].endswith("take-modern-poster.png")
+    assert "second-take/take-modern.mp4" in zipfile.ZipFile(server.WORK / "jobs" / b["id"] / "second-take.zip").namelist()
+def test_render_failure_is_one_english_line(srv, monkeypatch):
+    server, base, src = srv
+    code, b = post_json(base, "/api/take", BEATS)
+    wait(base, b["id"])
+    def boom(*a, **k):
+        raise server.pixar.RenderError("The image model did not answer")
+    monkeypatch.setattr(server.pixar, "render", boom)
+    post_json(base, "/api/render", {"id": b["id"]})
+    for _ in range(50):
+        j = json.loads(urllib.request.urlopen(f"{base}/api/job/{b['id']}").read())
+        if j["pixar"]["state"] != "working":
+            break
+        time.sleep(0.1)
+    assert j["pixar"] == {"state": "error", "message": "Render failed: The image model did not answer"}
+    assert post_json(base, "/api/render", {"id": b["id"]})[0] == 202                  # the lock was released: try again
+def test_fonts_are_served_locally(srv):
+    server, base, src = srv
+    r = urllib.request.urlopen(base + "/fonts/bricolage.woff2")
+    assert r.status == 200 and r.headers["Content-Type"] == "font/woff2" and r.headers.get_all("Cache-Control") == ["public, max-age=86400"]
+    with pytest.raises(urllib.error.HTTPError):
+        urllib.request.urlopen(base + "/fonts/../server.py")

@@ -31,7 +31,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from secondtake import assets, nlu, overlay, post
+from secondtake import assets, builder, nlu, overlay, pixar, post
 from secondtake.plan import EditError, plan_script, supported_examples
 from secondtake.scene import load
 
@@ -51,6 +51,9 @@ LOCK = threading.Lock()  # held for the whole job: model + engine
 JOBS: dict[str, dict] = {}
 POSTCTX: dict[str, dict] = {}   # job id -> {"outdir", "assets"} kept for Upscale
 UPSCALE_LOCK = threading.Lock()  # one upscale at a time (CPU and image API)
+RENDER_LOCK = threading.Lock()   # one Pixar render at a time (image API)
+STAGE_LOCK = threading.Lock()    # the wall and the hare are made once for the fixed playground and reused by every take
+STAGE_STORY = "A hare in a quiet golden meadow at sunset"
 STATE = {"active": None}
 ORIGINAL: dict = {}
 
@@ -121,20 +124,54 @@ def _zip(outdir: Path, job: dict) -> Path:
     return z
 
 
+def _stage_assets(labels: dict, outdir: Path) -> dict:
+    """Wall and hare pictures of the fixed playground: made once (Muse Image), stored in WORK/stage, copied into every job.
+    Only a complete set is kept; SECONDTAKE_STAGE_CACHE=0 makes new pictures for each take."""
+    if os.environ.get("SECONDTAKE_STAGE_CACHE", "1") == "0":
+        return assets.run(labels, STAGE_STORY, outdir)
+    stage = WORK / "stage"
+    meta = stage / "assets.json"
+    with STAGE_LOCK:
+        res = None
+        try:
+            res = json.loads(meta.read_text()) if meta.exists() else None
+            if res and not all(Path(p).exists() for p in res["paths"].values()):
+                res = None
+        except (OSError, ValueError, KeyError):
+            res = None
+        if res is None:
+            res = assets.run(labels, STAGE_STORY, stage)
+            if res["paths"].get("concept_bg") and res["paths"].get("concept_actor"):
+                meta.write_text(json.dumps(res))
+            else:
+                return res   # incomplete: not kept, the next take tries again (files stay in WORK/stage)
+    out = json.loads(json.dumps(res))
+    outdir.mkdir(parents=True, exist_ok=True)
+    for k, p in res["paths"].items():
+        shutil.copy2(p, outdir / Path(p).name)
+        out["paths"][k] = str(outdir / Path(p).name)
+    for fn in res["files"].values():
+        if (stage / fn).exists():
+            shutil.copy2(stage / fn, outdir / fn)
+    out["notes"] = list(res.get("notes") or []) + ["pictures reused from the first take"]
+    return out
 def _job(jid: str):
     job = JOBS[jid]
     t0 = time.time()
     try:
-        job["stage"] = "Reading the script"
-        try:
-            script, raw = nlu.parse(job["command"], CFG)
-        except (nlu.MissingApiKey, nlu.ProviderError) as e:  # message only: no traceback, no key
-            job.update(status="ошибка", error={"problems": [f"The text model is unavailable: {e}"], "examples": []})
-            return
-        except nlu.Unsupported as e:
-            job.update(status="не применено", error={"problems": [f"Not supported: {e.reason}"],
-                                                     "examples": supported_examples(MANIFEST)}, model=e.raw)
-            return
+        if job.get("rows"):   # structured beats from the page: no model, no language
+            script, raw = builder.to_script(job["rows"], MANIFEST.actors[0].name, MANIFEST.fps), {}
+        else:
+            job["stage"] = "Reading the script"
+            try:
+                script, raw = nlu.parse(job["command"], CFG)
+            except (nlu.MissingApiKey, nlu.ProviderError) as e:  # message only: no traceback, no key
+                job.update(status="ошибка", error={"problems": [f"The text model is unavailable: {e}"], "examples": []})
+                return
+            except nlu.Unsupported as e:
+                job.update(status="не применено", error={"problems": [f"Not supported: {e.reason}"],
+                                                         "examples": supported_examples(MANIFEST)}, model=e.raw)
+                return
         job["model"] = raw
         job["understood"] = list(script.mapping)  # "how we understood": script names -> scene slots
         job["params"] = [{k: (str(v) if v is not None else None) for k, v in b.__dict__.items()} for b in script.beats]
@@ -143,12 +180,19 @@ def _job(jid: str):
         except EditError as e:
             job.update(status="не применено", error={"problems": e.problems, "examples": e.examples})
             return
-        job.update(ops=rep.ops, applied=rep.applied, warnings=rep.warnings, note=" ".join(rep.notes)[:300],
+        note = " ".join(rep.notes)[:300]
+        if job.get("rows"):   # one quiet line for the builder page
+            skipped = next((n for n in rep.notes if n.startswith("Skipped ") and "no time left" not in n), None)
+            note = skipped or ("Some of the take did not fit in 7.5 s and was trimmed." if rep.notes or rep.warnings else "")
+        job.update(ops=rep.ops, applied=rep.applied, warnings=rep.warnings, note=note,
                    verbs=[{k: (str(v) if v is not None else None) for k, v in b.__dict__.items()} for b in script.verbs])
         labels = {m["kind"]: m["said"] for m in script.mapping if m["remapped"]}
         job["labels"] = labels
         box = {}
-        athread = threading.Thread(target=lambda: box.update(r=assets.run(labels, job["command"], WORK / "jobs" / jid)), daemon=True)
+        def make_assets():
+            jdir = WORK / "jobs" / jid
+            box.update(r=_stage_assets(labels, jdir) if job.get("rows") else assets.run(labels, job["command"], jdir))
+        athread = threading.Thread(target=make_assets, daemon=True)
         athread.start()  # concept art (Muse Image) runs in parallel with the engine; never stops the take
         before = _sha(SOURCE)
         outdir = WORK / "jobs" / jid
@@ -243,6 +287,7 @@ def _view(j: dict) -> dict:
             msg += f" (+{len(problems) - 1} more)"
     out["state"], out["message"] = st, msg
     out.setdefault("upscale", {"state": "idle"})
+    out.setdefault("pixar", {"state": "idle"})
     return out
 
 
@@ -268,6 +313,25 @@ def _upscale(jid: str):
         UPSCALE_LOCK.release()
 
 
+def _pixar(jid: str):
+    job, ctx = JOBS[jid], POSTCTX[jid]
+    outdir = ctx["outdir"]
+    try:
+        paths = ctx["assets"].get("paths", {})
+        refs = [Path(paths[k]).read_bytes() for k in ("concept_actor", "concept_bg") if paths.get(k) and Path(paths[k]).exists()]
+        def progress(done, total):
+            job["pixar"] = {"state": "working", "message": f"Rendering… {done} of {total}"}
+        info = pixar.render(outdir, refs=refs, fps=MANIFEST.fps, progress=progress)
+        job["files"]["modern_mp4"] = f"/files/jobs/{jid}/{pixar.OUT_MP4}"
+        job["files"]["poster"] = f"/files/jobs/{jid}/{pixar.OUT_POSTER}"
+        job["pixar"] = {"state": "done", "message": "Done", "info": info}
+        _zip(outdir, job)   # the ZIP now carries the Pixar video too
+    except pixar.RenderError as e:
+        job["pixar"] = {"state": "error", "message": f"Render failed: {e}"[:240]}
+    except Exception as e:
+        job["pixar"] = {"state": "error", "message": f"Render failed: {type(e).__name__}"}
+    finally:
+        RENDER_LOCK.release()
 def prepare_original():
     outdir = WORK / "orig"
     if not (outdir / "take.mp4").exists():
@@ -286,7 +350,8 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in (extra or {}):
+            self.send_header("Cache-Control", "no-store")
         for k, v in (extra or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -305,6 +370,10 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path in ("/", "/index.html"):
             return self._send(200, (HERE / "web/index.html").read_bytes(), "text/html; charset=utf-8")
+        m = re.fullmatch(r"/fonts/([a-z-]+\.woff2)", path)
+        if m and (HERE / "web/fonts" / m.group(1)).exists():
+            return self._send(200, (HERE / "web/fonts" / m.group(1)).read_bytes(), "font/woff2",
+                              {"Cache-Control": "public, max-age=86400"})
         if path == "/healthz":  # readiness: original take rendered (server only listens after it) + model reachable
             llm = bool(nlu.api_key())  # key configured; no network call per probe
             ok = llm and bool(ORIGINAL)
@@ -348,24 +417,52 @@ class H(BaseHTTPRequestHandler):
         threading.Thread(target=_upscale, args=(jid,), daemon=True).start()
         self._send(202, {"id": jid})
 
+    def _post_render(self):
+        n = int(self.headers.get("Content-Length", "0"))
+        try:
+            jid = str(json.loads(self.rfile.read(min(n, 1000)) or b"{}").get("id", ""))
+        except json.JSONDecodeError:
+            return self._send(400, {"error": "Expected JSON"})
+        job = JOBS.get(jid)
+        if job is None or job.get("status") != "готово" or jid not in POSTCTX:
+            return self._send(409, {"error": "Shoot a take first"})
+        if (job.get("pixar") or {}).get("state") == "working" or not RENDER_LOCK.acquire(blocking=False):
+            return self._send(409, {"error": "A render is already running"})
+        job["pixar"] = {"state": "working", "message": "Rendering…"}
+        threading.Thread(target=_pixar, args=(jid,), daemon=True).start()
+        self._send(202, {"id": jid})
     def do_POST(self):
         if self.path == "/api/upscale":
             return self._post_upscale()
+        if self.path == "/api/render":
+            return self._post_render()
         if self.path != "/api/take":
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("Content-Length", "0"))
         if n > 4000:
             return self._send(413, {"error": "The script is too long"})
         try:
-            command = str(json.loads(self.rfile.read(n) or b"{}").get("command", "")).strip()[:4000]  # script (textarea); API field stays "command"
-        except json.JSONDecodeError:
+            body = json.loads(self.rfile.read(n) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError
+        except ValueError:
             return self._send(400, {"error": "Expected JSON"})
+        rows = None
+        if "beats" in body:   # the page's beat builder: {"beats": [{"verb", "duration_s"}]}, no model involved
+            try:
+                rows = builder.parse_rows(body["beats"])
+            except builder.BuilderError as e:
+                return self._send(400, {"error": str(e)})
+            command = "Hare: " + ", ".join(f"{v} {d} s" for v, d in rows)
+        else:
+            command = str(body.get("command", "")).strip()[:4000]  # free-text script; API field stays "command"
         if not command:
             return self._send(400, {"error": "The script is empty"})
         if not LOCK.acquire(blocking=False):  # one render at a time; no queue
             return self._send(409, {"error": "The engine is busy with another take. Try again in a moment.", **self._busy()})
         jid = uuid.uuid4().hex
-        JOBS[jid] = {"id": jid, "command": command, "status": "в работе", "stage": "Queued", "t0": time.time()}
+        JOBS[jid] = {"id": jid, "command": command, "status": "в работе", "stage": "Queued", "t0": time.time(),
+                     **({"rows": rows} if rows else {})}
         STATE["active"] = jid
         threading.Thread(target=_job, args=(jid,), daemon=True).start()
         self._send(202, {"id": jid})

@@ -4,110 +4,267 @@
 <meta charset="utf-8">
 <title>Second Take</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <style>
-  body { font: 16px/1.45 system-ui, sans-serif; margin: 32px auto; max-width: 960px; padding: 0 16px; color: #1d1d1f; }
-  h1 { font-size: 26px; margin: 0 0 16px; }
-  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 10px 12px; min-height: 110px; resize: vertical; }
-  p.hint { color: #555; margin: 8px 0 12px; }
-  button { font: inherit; padding: 8px 20px; margin-right: 8px; cursor: pointer; }
-  button:disabled { cursor: default; }
-  #status { margin: 12px 0; min-height: 1.4em; color: #555; }
-  #status.err { color: #a12622; }
-  video { width: 100%; background: #000; display: block; margin-top: 8px; }
-  #v1 { image-rendering: pixelated; }
-  .dl { font-size: 13px; }
-  .dl a { color: #777; }
-  #modern { margin-top: 24px; }
+@font-face { font-family: "Bricolage Grotesque"; src: url(/fonts/bricolage.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Martian Mono"; src: url(/fonts/martian-mono.woff2) format("woff2"); font-weight: 300 700; font-display: swap; }
+:root {
+  --ink: #0a1316; --ink-2: #102127; --line: rgba(236, 226, 205, .16); --text: #efe7d4; --dim: #9fb0ad;
+  --amber: #ffb03b; --amber-ink: #2a1600; --mint: #86e3c8;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--ink); }
+body {
+  margin: 0; min-height: 100vh; color: var(--text); font: 400 17px/1.5 var(--display);
+  background:
+    radial-gradient(1100px 620px at 8% -12%, rgba(255, 176, 59, .26), transparent 62%),
+    radial-gradient(900px 700px at 105% 108%, rgba(46, 142, 140, .30), transparent 60%),
+    linear-gradient(172deg, #0c181c 0%, var(--ink) 55%, #08100f 100%);
+  background-attachment: fixed;
+}
+body::before {   /* film grain */
+  content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .07; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+main { position: relative; max-width: 940px; margin: 0 auto; padding: clamp(28px, 7vh, 72px) clamp(18px, 5vw, 48px) 96px; }
+h1 { margin: 0; font-weight: 800; letter-spacing: -.045em; line-height: .86; font-size: clamp(60px, 12vw, 124px); }
+h1 span { display: block; }
+h1 .a { font-weight: 250; letter-spacing: -.05em; }
+h1 .b { margin-left: clamp(24px, 9vw, 120px); color: var(--amber); }
+.hint { max-width: 34em; margin: clamp(14px, 2.4vh, 26px) 0 clamp(20px, 3.6vh, 36px) clamp(0px, 9vw, 120px); color: var(--dim); font-size: 18px; }
+/* beat builder */
+ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.row {
+  display: grid; grid-template-columns: 3.2em 5.2em 1fr 6.5em 2.4em; align-items: center; gap: 0 14px;
+  padding: 12px 0; border-bottom: 1px solid var(--line); animation: enter .38s cubic-bezier(.2, .8, .2, 1) both;
+}
+.row.leaving { animation: leave .26s ease-in forwards; }
+.n { font: 500 13px var(--mono); color: var(--amber); letter-spacing: .04em; }
+.who { font-weight: 600; font-size: 22px; letter-spacing: -.01em; }
+select {
+  appearance: none; -webkit-appearance: none; width: 100%; font: 500 24px/1.2 var(--display); letter-spacing: -.015em; color: var(--text);
+  background: transparent url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8'><path d='M1 1l5 5 5-5' fill='none' stroke='%23ffb03b' stroke-width='1.6'/></svg>") right 6px center no-repeat;
+  border: 0; border-bottom: 1px dashed rgba(255, 176, 59, .55); border-radius: 0; padding: 6px 26px 6px 2px; cursor: pointer;
+}
+select option { background: #0f1c20; color: var(--text); }
+.sec { display: flex; align-items: baseline; gap: 8px; }
+.sec select { font-family: var(--mono); font-size: 20px; padding-right: 22px; }
+@media (max-width: 620px) { .sec i { display: none; } select { font-size: 21px; } }
+.sec i { font: normal 400 13px var(--mono); color: var(--dim); }
+.x { justify-self: end; width: 2.2em; height: 2.2em; border-radius: 50%; border: 1px solid transparent; background: none; color: var(--dim); font-size: 20px; cursor: pointer; transition: color .15s, border-color .15s; }
+.x:hover:not(:disabled) { color: var(--text); border-color: var(--line); }
+.x:disabled { opacity: .25; cursor: default; }
+select:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; border-radius: 3px; }
+.tools { display: flex; align-items: center; gap: 22px; margin-top: 12px; flex-wrap: wrap; }
+.add { font: 500 15px var(--display); color: var(--mint); background: none; border: 0; padding: 6px 0; cursor: pointer; letter-spacing: .01em; }
+.add:disabled { display: none; }
+.len { font: 400 12px var(--mono); color: var(--dim); letter-spacing: .03em; }
+/* buttons */
+.shoot {
+  margin-top: clamp(16px, 3vh, 30px); display: inline-flex; align-items: center; gap: 14px; font: 700 clamp(26px, 4.4vw, 40px)/1 var(--display); letter-spacing: -.03em;
+  padding: 18px 34px 20px 30px; color: var(--amber-ink); background: var(--amber); border: 0; border-radius: 3px; cursor: pointer;
+  box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 14px 34px -14px rgba(255, 176, 59, .55); transition: transform .18s, box-shadow .18s, filter .18s;
+}
+.shoot::after { content: "→"; font-weight: 400; transition: transform .2s; }
+.shoot:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 20px 38px -14px rgba(255, 176, 59, .65); }
+.shoot:hover:not(:disabled)::after { transform: translateX(5px); }
+.shoot:disabled, .render:disabled { filter: saturate(.3) brightness(.7); cursor: default; }
+.render {
+  font: 600 22px/1 var(--display); letter-spacing: -.02em; padding: 13px 24px 14px; color: var(--mint); background: transparent;
+  border: 1.5px solid var(--mint); border-radius: 3px; cursor: pointer; transition: background .18s, color .18s;
+}
+.render:hover:not(:disabled) { background: var(--mint); color: #05231b; }
+.render:disabled { color: var(--dim); border-color: var(--line); filter: none; }
+/* status: one line, with a sweep while busy */
+.status { position: relative; min-height: 1.6em; margin: 22px 0 0; font: 400 14px var(--mono); color: var(--dim); letter-spacing: .01em; padding-bottom: 10px; }
+.status.err { color: #ff8f7a; }
+.status::after { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; opacity: 0; background: linear-gradient(90deg, transparent, var(--amber), transparent) 0 0 / 40% 100% no-repeat; }
+.status.busy::after { opacity: 1; animation: sweep 1.3s ease-in-out infinite; }
+.status.busy.mint::after { background-image: linear-gradient(90deg, transparent, var(--mint), transparent); }
+/* results */
+.stage { margin-top: clamp(26px, 5vh, 46px); }
+.stage[hidden] { display: none; }
+.stage.in { animation: reveal .7s cubic-bezier(.2, .8, .2, 1) both; }
+.cap { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 10px; font: 500 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); }
+.cap a { color: var(--dim); letter-spacing: .04em; text-transform: none; text-decoration: none; border-bottom: 1px solid var(--line); }
+.cap a:hover { color: var(--text); }
+video { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 3px; box-shadow: 0 30px 60px -30px #000, 0 0 0 1px var(--line); }
+#v1 { image-rendering: pixelated; }
+.after { display: flex; align-items: center; gap: 22px; margin: 22px 0 0; flex-wrap: wrap; }
+.note { margin: 12px 0 0; font: 400 13px var(--mono); color: var(--dim); }
+@keyframes enter { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes leave { to { opacity: 0; transform: translateX(18px); } }
+@keyframes sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+@keyframes reveal { from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(18px); } to { opacity: 1; clip-path: inset(0 0 0 0); transform: none; } }
+@media (max-width: 620px) {
+  body { font-size: 16px; }
+  .row { grid-template-columns: 2.2em 1fr 5.6em 2.2em; grid-template-areas: "n who who x" "v v s s"; gap: 4px 10px; padding: 12px 0; }
+  .n { grid-area: n; } .who { grid-area: who; font-size: 18px; } .x { grid-area: x; }
+  .row > .v { grid-area: v; } .row > .sec { grid-area: s; }
+  .hint { margin-left: 0; font-size: 16px; }
+  .shoot { width: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 </style>
 </head>
 <body>
-<h1>Second Take</h1>
-<textarea id="cmd" maxlength="4000" aria-label="Script"></textarea>
-<p class="hint">Describe the take in plain English. Names like hare or tree are remapped to the scene’s actor and post.</p>
-<button id="shoot">Shoot</button>
-<div id="status" role="status" aria-live="polite"></div>
-<div id="take" hidden>
-  <video id="v1" controls loop muted playsinline></video>
-  <div class="dl"><a id="dl1" href="#" download>download</a></div>
-  <p><button id="up" disabled>Upscale</button></p>
-</div>
-<div id="modern" hidden>
-  <video id="v2" controls loop muted playsinline></video>
-  <div class="dl"><a id="dl2" href="#" download>download</a></div>
-</div>
+<main>
+  <h1 aria-label="Second Take"><span class="a">Second</span><span class="b">Take</span></h1>
+  <p class="hint">Script a take with actions and timing. The engine shoots it, then Render restyles it as a Pixar-style film.</p>
+  <ol id="beats" aria-label="Beats"></ol>
+  <div class="tools">
+    <button class="add" id="add" type="button">+ Add beat</button>
+    <span class="len">A take runs 7.5 s</span>
+  </div>
+  <button class="shoot" id="shoot" type="button">Shoot</button>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <section class="stage" id="take" hidden>
+    <p class="cap"><span>Engine take</span><a id="dl1" href="#" download>Download</a></p>
+    <video id="v1" controls loop muted playsinline></video>
+    <p class="note" id="note" hidden></p>
+    <div class="after"><button class="render" id="render" type="button" disabled>Render</button></div>
+  </section>
+
+  <section class="stage" id="modern" hidden>
+    <p class="cap"><span>Pixar render</span><a id="dl2" href="#" download>Download</a></p>
+    <video id="v2" controls loop muted playsinline></video>
+  </section>
+</main>
 <script>
 const $ = id => document.getElementById(id);
+const VERBS = ['walk', 'approach', 'leave', 'hide', 'freeze', 'peek', 'hop', 'rise', 'land', 'turn', 'shrink', 'grow', 'lie'];
+const MAX = 3;
 let jobId = null, busy = false;
-const say = (t, err) => { $('status').textContent = t || ''; $('status').className = err ? 'err' : ''; };
+let rows = [{verb: 'approach', s: 2}, {verb: 'hide', s: 3}];
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const getJob = async () => (await fetch('/api/job/' + jobId)).json();
-
 async function post(url, body) {
   const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   return {ok: r.ok, status: r.status, body: await r.json().catch(() => ({}))};
 }
-
+function say(t, kind) {
+  const el = $('status');
+  el.textContent = t || '';
+  el.className = 'status' + (kind ? ' ' + kind : '');
+}
+function option(v, label, sel) {
+  const o = document.createElement('option');
+  o.value = v; o.textContent = label; o.selected = sel;
+  return o;
+}
+function draw(fresh) {
+  const ol = $('beats');
+  ol.textContent = '';
+  rows.forEach((r, i) => {
+    const li = document.createElement('li');
+    li.className = 'row';
+    if (fresh !== i) li.style.animation = 'none';
+    li.innerHTML = '<span class="n"></span><span class="who">Hare</span><div class="v"></div><div class="sec"></div>';
+    li.querySelector('.n').textContent = String(i + 1).padStart(2, '0');
+    const v = document.createElement('select');
+    v.setAttribute('aria-label', 'Action ' + (i + 1));
+    VERBS.forEach(x => v.append(option(x, x.charAt(0).toUpperCase() + x.slice(1), x === r.verb)));
+    v.onchange = () => { r.verb = v.value; };
+    li.querySelector('.v').append(v);
+    const s = document.createElement('select');
+    s.setAttribute('aria-label', 'Seconds ' + (i + 1));
+    [1, 2, 3, 4, 5].forEach(x => s.append(option(x, x, x === r.s)));
+    s.onchange = () => { r.s = +s.value; };
+    li.querySelector('.sec').append(s, Object.assign(document.createElement('i'), {textContent: 'sec'}));
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'x'; x.textContent = '×'; x.disabled = rows.length < 2 || busy;
+    x.setAttribute('aria-label', 'Remove beat ' + (i + 1));
+    x.onclick = () => {
+      li.classList.add('leaving');
+      setTimeout(() => { rows.splice(i, 1); draw(); }, 240);
+    };
+    li.append(x);
+    ol.append(li);
+  });
+  $('add').disabled = rows.length >= MAX || busy;
+}
+$('add').onclick = () => {
+  if (rows.length >= MAX) return;
+  rows.push({verb: 'hop', s: 2});
+  draw(rows.length - 1);
+};
+function show(id) {
+  const el = $(id);
+  el.hidden = false;
+  el.classList.remove('in'); void el.offsetWidth; el.classList.add('in');
+}
+function lock(on) {
+  busy = on;
+  $('shoot').disabled = on;
+  document.querySelectorAll('#beats select, #beats .x').forEach(e => { e.disabled = on || (e.className === 'x' && rows.length < 2); });
+  $('add').disabled = on || rows.length >= MAX;
+}
 $('shoot').onclick = async () => {
-  const command = $('cmd').value.trim();
-  if (!command || busy) return;
-  busy = true; $('shoot').disabled = true; $('up').disabled = true;
-  $('take').hidden = true; $('modern').hidden = true; $('v1').removeAttribute('src'); $('v2').removeAttribute('src');
-  say('Starting');
+  if (busy) return;
+  lock(true); $('render').disabled = true;
+  $('take').hidden = true; $('modern').hidden = true;
+  $('v1').removeAttribute('src'); $('v2').removeAttribute('src'); $('v2').removeAttribute('poster');
+  say('Starting', 'busy');
   try {
-    const r = await post('/api/take', {command});
-    if (!r.ok) { say(r.body.error || 'Could not start', true); return; }
+    const r = await post('/api/take', {beats: rows.map(x => ({verb: x.verb, duration_s: x.s}))});
+    if (!r.ok) { say(r.body.error || 'Could not start', 'err'); return; }
     jobId = r.body.id;
     for (;;) {
       const j = await getJob();
-      if (j.state === 'running') { say(j.message); await sleep(1000); continue; }
+      if (j.state === 'running') { say(j.message, 'busy'); await sleep(1000); continue; }
       if (j.state === 'done') {
-        say(j.note || '');
+        say('');
         $('v1').src = j.files.mp4 + '?t=' + Date.now();
         $('dl1').href = j.files.mp4 + '?download=1';
-        $('take').hidden = false; $('up').disabled = false;
+        const n = $('note'); n.textContent = j.note || ''; n.hidden = !j.note;
+        show('take'); $('render').disabled = false;
         $('v1').play().catch(() => {});
       } else {
-        say(j.message, true);
+        say(j.message, 'err');
       }
       break;
     }
   } catch (e) {
-    say('Connection problem. Try again.', true);
+    say('Connection problem. Try again.', 'err');
   } finally {
-    busy = false; $('shoot').disabled = false;
+    lock(false);
   }
 };
-
-$('up').onclick = async () => {
+$('render').onclick = async () => {
   if (!jobId || busy) return;
-  busy = true; $('up').disabled = true; $('shoot').disabled = true;
-  say('Upscaling');
+  lock(true); $('render').disabled = true; $('modern').hidden = true;
+  say('Rendering…', 'busy mint');
   try {
-    const r = await post('/api/upscale', {id: jobId});
-    if (!r.ok) { say(r.body.error || 'Could not upscale', true); return; }
+    const r = await post('/api/render', {id: jobId});
+    if (!r.ok) { say(r.body.error || 'Could not render', 'err'); return; }
     for (;;) {
-      const j = await getJob();
-      const u = j.upscale || {};
-      if (u.state === 'working') { say(u.message || 'Upscaling'); await sleep(1000); continue; }
-      if (u.state === 'done') {
+      const p = (await getJob()).pixar || {};
+      if (p.state === 'working') { say(p.message || 'Rendering…', 'busy mint'); await sleep(1500); continue; }
+      if (p.state === 'done') {
+        const j = await getJob();
         say('');
         const v = $('v2');
-        if (j.files.poster) v.poster = j.files.poster; else v.removeAttribute('poster');
+        v.poster = j.files.poster + '?t=' + Date.now();
         v.src = j.files.modern_mp4 + '?t=' + Date.now();
         $('dl2').href = j.files.modern_mp4 + '?download=1';
-        $('modern').hidden = false;
+        show('modern');
+        $('modern').scrollIntoView({behavior: 'smooth', block: 'nearest'});
         v.play().catch(() => {});
       } else {
-        say(u.message || 'Upscale failed', true);
+        say(p.message || 'Render failed', 'err');
       }
       break;
     }
   } catch (e) {
-    say('Connection problem. Try again.', true);
+    say('Connection problem. Try again.', 'err');
   } finally {
-    busy = false; $('up').disabled = false; $('shoot').disabled = false;
+    lock(false); $('render').disabled = false;
   }
 };
+draw();
 </script>
 </body>
 </html>

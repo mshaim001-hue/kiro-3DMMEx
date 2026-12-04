@@ -28,6 +28,7 @@ class VerbBeat:
     duration_s: Optional[Decimal] = None
     amount: Optional[Decimal] = None    # hop count / degrees / scale factor / height, depending on the verb
     side: Optional[str] = None          # "left" | "right"
+    in_place: bool = False              # hop / rise / land happen on the spot (extra frames), never while walking on
 
 
 @dataclass
@@ -152,7 +153,9 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 n = 0                            # the next action stands still itself (freeze, peek, hop ...): no extra hold
             else:
                 n = seconds_to_frames(Decimal(str(marks.get("hold_seconds", 1.0))), fps)
-            n = min(n, last - at)
+            if n > last - at:
+                n = max(last - at, 0)
+                out.notes.append(f"Shortened hide to fit the scene ({n} frames)")
             if n >= 1:
                 out.ops.append(f"wait:{S}:{A}:{at}:{n}")
                 st.shift += n
@@ -168,10 +171,10 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 continue
             if at + n > last:
                 n = last - at
-                out.notes.append(f"Shortened freeze to fit the scene ({n} frames)")
                 if n < 1:
                     skip(i, b, "no time left in the scene")
                     continue
+                out.notes.append(f"Shortened freeze to fit the scene ({n} frames)")
             out.ops.append(f"wait:{S}:{A}:{at}:{n}")
             st.shift += n
             out.applied.append(f"freeze for {n} frames")
@@ -197,7 +200,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
 
             def in_place(n: int) -> bool:
                 """Standing still (after approach / hide): the action takes n extra frames at this spot, as a pause."""
-                if not st.holding:
+                if not (st.holding or b.in_place):
                     return True
                 if f + n > last:
                     return False
@@ -213,7 +216,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                     g = f + k * hf
                     out.ops.append(f"move:{S}:{A}:{g}:{g + hf}:0:{_fmt(h / 2)}:0")
                     out.ops.append(f"move:{S}:{A}:{g + 1}:{g + hf - 1}:0:{_fmt(h / 2)}:0")
-                if not st.holding:
+                if not (st.holding or b.in_place):
                     st.cursor = f - st.shift + hf * count   # walking on: the next action starts where the last hop ended
                 out.applied.append(f"hop x{count}")
             elif verb == "rise":
@@ -224,7 +227,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 for k in range(3):
                     out.ops.append(f"move:{S}:{A}:{f + 2 * k}:-1:0:{_fmt(round(height / 3, 3))}:0")
                 st.lift += height
-                if not st.holding:
+                if not (st.holding or b.in_place):
                     st.cursor = f - st.shift + 5
                 out.applied.append(f"rise by {height:g}")
             else:  # land
@@ -237,7 +240,7 @@ def plan_verbs(beats: list, manifest: Manifest) -> VerbPlan:
                 for k in range(3):
                     out.ops.append(f"move:{S}:{A}:{f + 2 * k}:-1:0:{_fmt(round(-st.lift / 3, 3))}:0")
                 st.lift = 0.0
-                if not st.holding:
+                if not (st.holding or b.in_place):
                     st.cursor = f - st.shift + 5
                 out.applied.append("land")
         elif verb == "turn":

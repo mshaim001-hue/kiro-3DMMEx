@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
 # Sends director's notes to a running Second Take server and saves each job (JSON, mp4, 3mm).
 # Usage: demo-e2e.sh <base-url> <outdir> "<note>" ["<note>" ...]
+# A note that starts with "{" is sent as the request body as is (the page's beat builder, {"beats": [...]}); such a take is then
+# also Rendered (Pixar restyle, POST /api/render) like the page's second button.
 set -euo pipefail
 BASE="$1"; OUT="$2"; shift 2; mkdir -p "$OUT"; i=0
 for note in "$@"; do i=$((i+1))
   id=$(curl -sf -X POST "$BASE/api/take" -H 'Content-Type: application/json' \
-       -d "$(python3 -c 'import json,sys; print(json.dumps({"command": sys.argv[1]}))' "$note")" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+       -d "$(python3 -c 'import json,sys; print(sys.argv[1] if sys.argv[1].startswith("{") else json.dumps({"command": sys.argv[1]}))' "$note")" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
   t0=$(date +%s.%N); for t in $(seq 1 400); do
     curl -sf "$BASE/api/job/$id" > "$OUT/job$i.json"
     st=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["status"])' "$OUT/job$i.json")
     case "$st" in готово|"не применено"|ошибка) echo " client seconds: $(python3 -c "import time;print(round(time.time()-$t0,1))")"; break;; esac; sleep 1
   done
+  if grep -q '"state": "done"' "$OUT/job$i.json" && [ "${note:0:1}" = "{" ]; then
+    curl -sf -X POST "$BASE/api/render" -H 'Content-Type: application/json' -d "{\"id\": \"$id\"}" >/dev/null || echo " render request failed"
+    for t in $(seq 1 900); do
+      curl -sf "$BASE/api/job/$id" > "$OUT/job$i.json"
+      us=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("pixar",{}).get("state","idle"))' "$OUT/job$i.json")
+      case "$us" in done|error) echo " render: $us after $t s"; break;; esac; sleep 1
+    done
+  fi
   # the page's second button: build the modern version from the finished take (no new engine render), only for the hare script
   if grep -q '"state": "done"' "$OUT/job$i.json" && echo "$note" | grep -qiE 'hare|заяц'; then
     curl -sf -X POST "$BASE/api/upscale" -H 'Content-Type: application/json' -d "{\"id\": \"$id\"}" >/dev/null || echo " upscale request failed"
@@ -24,7 +34,7 @@ for note in "$@"; do i=$((i+1))
 import json, sys
 j = json.load(open(sys.argv[1]))
 print(f"--- {j['command']}\n status: {j['status']}")
-for k in ("state", "message", "note", "upscale", "ops", "error", "source_unchanged", "labels", "assets", "modern"):
+for k in ("state", "message", "note", "upscale", "pixar", "ops", "error", "source_unchanged", "labels", "assets", "modern"):
     if k in j: print(f" {k}: {json.dumps(j[k], ensure_ascii=False)}")
 if "render" in j: print(f" render: {j['render']['frames']} frames in {j['render']['seconds']} s")
 if "track" in j:

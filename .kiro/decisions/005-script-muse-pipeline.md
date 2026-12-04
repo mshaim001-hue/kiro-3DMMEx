@@ -154,3 +154,8 @@
     полоса ключевых кадров. Кадры 2 и 3 Muse по умолчанию не делаются (`SECONDTAKE_MODERN_STILLS=1`, только постер плеера).
     Скрины: `.kiro/decisions/img/ui-english-*`.
 37. Проверка по CI (demo-e2e run 47276207834, bkgd-e2e run 47276207541, английский сценарий «The hare walks behind the post and freezes there for one and a half seconds»): `state=done`, ops `move…` + `wait…:9`, assets in_engine, центр стены пустой (кадр `.kiro/decisions/img/A-take-frame-no-painted-tree.png`), Upscale за 13 с (`how=composite`, постер Muse `A-upscale-poster.webp`); для «Make the cube red and let it jump» сообщение страницы: «Not applied: color change and jumping are not supported».
+38. Образ v0.10.0 опубликован: publish-image run https://github.com/mshaim001-hue/kiro-3DMMEx/actions/runs/47282074775 (amd64 + arm64 + manifest + verify, success),
+    `ghcr.io/mshaim001-hue/second-take:v0.10.0@sha256:ef5d0b36dd4bbcb70bc0fc5b6dda266d5600431d0aab6dd5dd107424030b8fdb`, собран на `63f9bc8`. Состав: пустой центр
+    стены для любого сценария (без нарисованного дерева и столба, проверка `centre_object_score` и один повтор), английская минимальная страница (Shoot, плеер
+    движка, Upscale, modern-плеер), `POST /api/upscale` (modern по запросу из артефактов дубля, Shoot его не ждёт), английские сообщения и числа, фон и актёр-спрайт
+    Muse в движке, композит чистого фона. `image.lock` обновлён. Старые теги (v0.4.0-v0.9.0) остаются в GHCR.
